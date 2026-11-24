@@ -1,0 +1,31 @@
+"""
+StudentOS Careers, Skills, and Readiness URL Configuration
+"""
+
+from django.urls import path
+from apps.careers.views import (
+    CareerGoalView,
+    GapAnalysisView,
+    GapSummaryView,
+    JobRoleDetailView,
+    JobRoleListView,
+    ReadinessHistoryView,
+    ReadinessSnapshotView,
+    ReadinessView,
+    StudentSkillsView,
+)
+
+urlpatterns = [
+    # Skills
+    path("skills/mine/", StudentSkillsView.as_view(), name="student-skills"),
+    # Careers & Roles
+    path("careers/roles/", JobRoleListView.as_view(), name="careers-roles-list"),
+    path("careers/roles/<slug:slug>/", JobRoleDetailView.as_view(), name="careers-roles-detail"),
+    path("careers/goal/", CareerGoalView.as_view(), name="careers-goal"),
+    path("careers/gaps/", GapAnalysisView.as_view(), name="careers-gaps"),
+    path("careers/gaps/summary/", GapSummaryView.as_view(), name="careers-gaps-summary"),
+    # Readiness
+    path("readiness/", ReadinessView.as_view(), name="readiness"),
+    path("readiness/snapshot/", ReadinessSnapshotView.as_view(), name="readiness-snapshot"),
+    path("readiness/history/", ReadinessHistoryView.as_view(), name="readiness-history"),
+]

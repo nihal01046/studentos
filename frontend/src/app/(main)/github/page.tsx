@@ -1,0 +1,550 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import {
+  Github,
+  Star,
+  GitFork,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  FolderGit2,
+  ExternalLink,
+  Code2,
+  Layers,
+  Sparkles,
+  BookmarkCheck,
+  FileCode,
+  Check,
+  X,
+  Flame,
+} from "lucide-react";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { Badge } from "@/components/ui/badge";
+
+interface ScoreBreakdown {
+  readme_score: number;
+  skill_alignment_score: number;
+  engineering_rigour_score: number;
+  matched_skills: string[];
+}
+
+interface Repository {
+  id: string;
+  name: string;
+  full_name: string;
+  html_url: string;
+  description: string;
+  language: string;
+  stars_count: number;
+  forks_count: number;
+  has_readme: boolean;
+  has_tests: boolean;
+  commit_count: number;
+  topics: string[];
+  role_relevance_score: number;
+  score_breakdown: ScoreBreakdown;
+  is_featured: boolean;
+}
+
+interface GitHubProfile {
+  id: string;
+  username: string;
+  profile_url: string;
+  avatar_url: string;
+  public_repos_count: number;
+  total_stars_count: number;
+  top_languages: string[];
+  overall_relevance_score: number;
+  last_synced_at: string;
+  repositories: Repository[];
+}
+
+interface ProjectRecommendation {
+  title: string;
+  tagline: string;
+  target_gap: string;
+  suggested_stack: string[];
+  difficulty: string;
+  key_deliverables: string[];
+}
+
+export default function GitHubPortfolioPage() {
+  const [profile, setProfile] = useState<GitHubProfile | null>(null);
+  const [recommendations, setRecommendations] = useState<ProjectRecommendation[]>([]);
+  const [targetRole, setTargetRole] = useState<string>("Backend Engineer");
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [usernameInput, setUsernameInput] = useState("");
+  const [activeTab, setActiveTab] = useState<"repositories" | "recommendations">("repositories");
+  const [selectedRepo, setSelectedRepo] = useState<Repository | null>(null);
+
+  useEffect(() => {
+    fetchProfile();
+    fetchRecommendations();
+  }, []);
+
+  const fetchProfile = async () => {
+    try {
+      const res = await fetch("/api/v1/github/profile/");
+      if (res.ok) {
+        const json = await res.json();
+        if (json.data && json.data.username) {
+          setProfile(json.data);
+          setUsernameInput(json.data.username);
+        } else {
+          setProfile(null);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch GitHub profile", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchRecommendations = async () => {
+    try {
+      const res = await fetch("/api/v1/github/recommendations/");
+      if (res.ok) {
+        const json = await res.json();
+        setTargetRole(json.data.target_role || "Software Engineer");
+        setRecommendations(json.data.recommendations || []);
+      }
+    } catch (err) {
+      console.error("Failed to fetch recommendations", err);
+    }
+  };
+
+  const handleSync = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!usernameInput.trim()) return;
+
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/v1/github/sync/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: usernameInput.trim() }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setProfile(json.data);
+        if (json.data.repositories && json.data.repositories.length > 0) {
+          setSelectedRepo(json.data.repositories[0]);
+        }
+      }
+    } catch (err) {
+      console.error("Sync error", err);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const toggleFeatured = async (repo: Repository) => {
+    try {
+      const res = await fetch(`/api/v1/github/repositories/${repo.id}/`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_featured: !repo.is_featured }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setProfile((prev) => {
+          if (!prev) return prev;
+          const updatedRepos = prev.repositories.map((r) =>
+            r.id === repo.id ? { ...r, is_featured: updated.data.is_featured } : r
+          );
+          return { ...prev, repositories: updatedRepos };
+        });
+        if (selectedRepo?.id === repo.id) {
+          setSelectedRepo((prev) => prev ? { ...prev, is_featured: updated.data.is_featured } : null);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to toggle featured status", err);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <RefreshCw className="h-8 w-8 animate-spin text-blue-600" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Top Header Banner */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight">GitHub Portfolio & Code Analysis</h1>
+            <Badge variant="outline" className="border-blue-500/30 text-blue-600 bg-blue-50/50">
+              Phase 8 Complete
+            </Badge>
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">
+            Deterministic repository analysis, role alignment scoring, and personalized build recommendations for {targetRole}.
+          </p>
+        </div>
+
+        {/* Sync Controls */}
+        <form onSubmit={handleSync} className="flex items-center gap-2">
+          <input
+            type="text"
+            placeholder="GitHub username"
+            value={usernameInput}
+            onChange={(e) => setUsernameInput(e.target.value)}
+            className="rounded-md border border-input bg-background px-3 py-1.5 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <Button type="submit" disabled={syncing || !usernameInput.trim()} size="sm" className="gap-1.5">
+            <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+            {syncing ? "Analyzing..." : profile ? "Resync Repos" : "Connect GitHub"}
+          </Button>
+        </form>
+      </div>
+
+      {/* Profile Overview Card (If Connected) */}
+      {profile ? (
+        <Card className="bg-gradient-to-r from-card to-blue-50/20 border-border">
+          <CardContent className="pt-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="flex items-center gap-4">
+                <div className="relative">
+                  <img
+                    src={profile.avatar_url || `https://avatars.githubusercontent.com/${profile.username}`}
+                    alt={profile.username}
+                    className="h-16 w-16 rounded-full border-2 border-primary/20 object-cover"
+                  />
+                  <div className="absolute -bottom-1 -right-1 rounded-full bg-emerald-500 p-1 text-white">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xl font-bold">@{profile.username}</h2>
+                    <a
+                      href={profile.profile_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Last synced: {profile.last_synced_at ? new Date(profile.last_synced_at).toLocaleString() : "Just now"}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {profile.top_languages.map((lang) => (
+                      <Badge key={lang} variant="secondary" className="text-xs">
+                        {lang}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Relevance Metrics */}
+              <div className="grid grid-cols-3 gap-4 text-center border-t md:border-t-0 md:border-l pt-4 md:pt-0 md:pl-6">
+                <div>
+                  <div className="text-2xl font-black text-blue-600">
+                    {profile.overall_relevance_score}%
+                  </div>
+                  <div className="text-xs text-muted-foreground font-medium">Role Relevance</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-bold">{profile.public_repos_count}</div>
+                  <div className="text-xs text-muted-foreground">Repositories</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-bold flex items-center justify-center gap-1 text-amber-500">
+                    <Star className="h-4 w-4 fill-amber-500" />
+                    {profile.total_stars_count}
+                  </div>
+                  <div className="text-xs text-muted-foreground">Stars Earned</div>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="border-dashed p-8 text-center">
+          <FolderGit2 className="mx-auto h-12 w-12 text-muted-foreground/60" />
+          <h3 className="mt-3 text-lg font-semibold">No GitHub Portfolio Connected</h3>
+          <p className="text-sm text-muted-foreground max-w-md mx-auto mt-1">
+            Connect your GitHub profile above to compute deterministic role relevance scores, showcase featured repositories, and close your readiness gap.
+          </p>
+        </Card>
+      )}
+
+      {/* Tabs Switcher */}
+      <div className="flex gap-2 border-b">
+        <button
+          onClick={() => setActiveTab("repositories")}
+          className={`pb-2.5 px-3 text-sm font-semibold border-b-2 transition-colors ${
+            activeTab === "repositories"
+              ? "border-blue-600 text-blue-600"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Code2 className="h-4 w-4" />
+            Analyzed Repositories ({profile?.repositories?.length || 0})
+          </div>
+        </button>
+        <button
+          onClick={() => setActiveTab("recommendations")}
+          className={`pb-2.5 px-3 text-sm font-semibold border-b-2 transition-colors ${
+            activeTab === "recommendations"
+              ? "border-blue-600 text-blue-600"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4" />
+            Gap-Closing Project Specs ({recommendations.length})
+          </div>
+        </button>
+      </div>
+
+      {/* Tab 1: Repositories List & Detailed Breakdown */}
+      {activeTab === "repositories" && (
+        <div className="grid gap-6 md:grid-cols-12">
+          {/* Repositories List */}
+          <div className="md:col-span-7 space-y-4">
+            {profile?.repositories && profile.repositories.length > 0 ? (
+              profile.repositories.map((repo) => (
+                <Card
+                  key={repo.id}
+                  className={`cursor-pointer transition-all hover:border-blue-500/50 ${
+                    selectedRepo?.id === repo.id ? "border-blue-600 bg-blue-50/10 shadow-sm" : ""
+                  }`}
+                  onClick={() => setSelectedRepo(repo)}
+                >
+                  <CardContent className="pt-4 pb-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-bold text-base hover:text-blue-600">
+                            {repo.name}
+                          </h4>
+                          {repo.is_featured && (
+                            <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/20 text-xs gap-1">
+                              <Star className="h-3 w-3 fill-amber-500" /> Featured
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
+                          {repo.description || "No repository description provided."}
+                        </p>
+                      </div>
+
+                      {/* Score Badge */}
+                      <div className="text-right flex-shrink-0">
+                        <div className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                          {repo.role_relevance_score}% Match
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t text-xs text-muted-foreground">
+                      <div className="flex items-center gap-3">
+                        {repo.language && (
+                          <span className="font-medium text-foreground">{repo.language}</span>
+                        )}
+                        <span className="flex items-center gap-1">
+                          <Star className="h-3.5 w-3.5" /> {repo.stars_count}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <GitFork className="h-3.5 w-3.5" /> {repo.forks_count}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs gap-1"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleFeatured(repo);
+                          }}
+                        >
+                          <BookmarkCheck className={`h-3.5 w-3.5 ${repo.is_featured ? "text-amber-500" : ""}`} />
+                          {repo.is_featured ? "Unfeature" : "Feature"}
+                        </Button>
+                        <a
+                          href={repo.html_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 hover:text-foreground"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          View Code <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))
+            ) : (
+              <div className="text-center py-10 border border-dashed rounded-lg text-muted-foreground">
+                Connect your username above to inspect your repositories.
+              </div>
+            )}
+          </div>
+
+          {/* Selected Repository Score Breakdown Inspector */}
+          <div className="md:col-span-5">
+            {selectedRepo ? (
+              <Card className="sticky top-6">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="text-base font-bold flex items-center gap-2">
+                      <Layers className="h-4 w-4 text-blue-600" />
+                      Deterministic Score Rubric
+                    </CardTitle>
+                    <Badge variant="outline">{selectedRepo.role_relevance_score}/100</Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Breakdown for {selectedRepo.name} against {targetRole} expectations.
+                  </p>
+                </CardHeader>
+                <CardContent className="space-y-4 text-sm">
+                  {/* Documentation */}
+                  <div className="rounded-md border p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold mb-1">
+                      <span>Documentation & Clarity</span>
+                      <span className="text-blue-600 font-bold">
+                        {selectedRepo.score_breakdown?.readme_score || 0} / 25 pts
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      {selectedRepo.has_readme ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <X className="h-3.5 w-3.5 text-rose-500" />
+                      )}
+                      <span>{selectedRepo.has_readme ? "README.md present" : "Missing README.md"}</span>
+                    </div>
+                  </div>
+
+                  {/* Skill Alignment */}
+                  <div className="rounded-md border p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold mb-1">
+                      <span>Target Role Skill Alignment</span>
+                      <span className="text-blue-600 font-bold">
+                        {selectedRepo.score_breakdown?.skill_alignment_score || 0} / 40 pts
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 mt-2">
+                      {selectedRepo.score_breakdown?.matched_skills?.length > 0 ? (
+                        selectedRepo.score_breakdown.matched_skills.map((skill) => (
+                          <Badge key={skill} variant="secondary" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200">
+                            ✓ {skill}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-muted-foreground">No target role skills matched in topics or language.</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Engineering Rigour */}
+                  <div className="rounded-md border p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold mb-1">
+                      <span>Engineering Rigour & Signals</span>
+                      <span className="text-blue-600 font-bold">
+                        {selectedRepo.score_breakdown?.engineering_rigour_score || 0} / 35 pts
+                      </span>
+                    </div>
+                    <div className="space-y-1 mt-2 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-1.5">
+                        {selectedRepo.has_tests ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <X className="h-3.5 w-3.5 text-amber-500" />
+                        )}
+                        <span>{selectedRepo.has_tests ? "Automated test suite configured" : "No test suite detected"}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>{selectedRepo.commit_count} Git commits logged</span>
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : (
+              <Card className="p-6 text-center text-muted-foreground text-xs">
+                Select a repository to inspect its deterministic rubric score.
+              </Card>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 2: Gap-Closing Project Recommendations */}
+      {activeTab === "recommendations" && (
+        <div className="space-y-4">
+          <div className="rounded-lg bg-blue-50/50 border border-blue-200/50 p-4">
+            <h4 className="text-sm font-bold text-blue-900 flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-blue-600" />
+              Tailored Project Blueprints for {targetRole}
+            </h4>
+            <p className="text-xs text-blue-700/80 mt-1">
+              These build recommendations are deterministically mapped to your unclosed skill gaps. Building and publishing any of these repositories will directly elevate your role match and GitHub readiness score.
+            </p>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {recommendations.map((rec, i) => (
+              <Card key={i} className="flex flex-col justify-between">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="outline" className="text-xs text-blue-600 border-blue-300">
+                      Closes Gap: {rec.target_gap}
+                    </Badge>
+                    <Badge className="bg-purple-100 text-purple-700 border-purple-200 text-xs">
+                      {rec.difficulty}
+                    </Badge>
+                  </div>
+                  <CardTitle className="text-base font-bold mt-2">{rec.title}</CardTitle>
+                  <p className="text-xs text-muted-foreground">{rec.tagline}</p>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div>
+                    <div className="text-xs font-semibold text-muted-foreground mb-1.5">Recommended Tech Stack:</div>
+                    <div className="flex flex-wrap gap-1">
+                      {rec.suggested_stack.map((tech) => (
+                        <Badge key={tech} variant="secondary" className="text-xs">
+                          {tech}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-semibold text-muted-foreground mb-1.5">Key Engineering Deliverables:</div>
+                    <ul className="space-y-1 text-xs text-muted-foreground">
+                      {rec.key_deliverables.map((del, dIdx) => (
+                        <li key={dIdx} className="flex items-start gap-1.5">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
+                          <span>{del}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
