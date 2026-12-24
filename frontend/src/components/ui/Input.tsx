@@ -28,8 +28,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           aria-describedby={error ? errorId : helperText ? helperId : undefined}
           className={`w-full px-3.5 py-2 text-sm rounded-lg border bg-card text-card-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-colors ${
             error
-              ? "border-red-500 focus:ring-red-500"
-              : "border-border hover:border-slate-400 dark:hover:border-slate-600"
+              ? "border-red-600 focus:ring-red-600"
+              : "border-input hover:border-foreground/60"
           } ${className}`}
           {...props}
         />

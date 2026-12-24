@@ -160,6 +160,103 @@ class GitHubPortfolioAPITests(TestCase):
         repo.refresh_from_db()
         self.assertTrue(repo.is_featured)
 
+        # Unfeature
+        res_un = self.client.patch(f"/api/v1/github/repositories/{repo.id}/", {"is_featured": False}, format="json")
+        self.assertEqual(res_un.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_un.json()["data"]["is_featured"])
+        repo.refresh_from_db()
+        self.assertFalse(repo.is_featured)
+
+    def test_sync_invalid_username_rejected_without_fake_repos(self):
+        res = self.client.post("/api/v1/github/sync/", {"username": "invalid username!!"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res.json()["error"]["code"], "VALIDATION_ERROR")
+        self.assertEqual(GitHubRepository.objects.count(), 0)
+
+    def test_sync_live_github_api_scenarios(self):
+        from unittest.mock import patch
+        from apps.github_portfolio.client import (
+            GitHubRateLimitError,
+            GitHubUnavailableError,
+            GitHubUserNotFoundError,
+        )
+
+        # 1. Valid GitHub username + repeated sync
+        mock_payload = {
+            "username": "real-student-gh",
+            "profile_url": "https://github.com/real-student-gh",
+            "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4",
+            "repositories": [
+                {
+                    "name": "campus-tracker",
+                    "full_name": "real-student-gh/campus-tracker",
+                    "html_url": "https://github.com/real-student-gh/campus-tracker",
+                    "description": "Student assignment tracker built with Python and Django.",
+                    "language": "Python",
+                    "stars_count": 3,
+                    "forks_count": 1,
+                    "has_readme": True,
+                    "has_tests": True,
+                    "commit_count": 12,
+                    "topics": ["python", "django"],
+                    "is_featured": False,
+                }
+            ],
+        }
+        with patch("apps.github_portfolio.views.fetch_github_user_portfolio", return_value=mock_payload):
+            res1 = self.client.post("/api/v1/github/sync/", {"username": "real-student-gh"}, format="json")
+            self.assertEqual(res1.status_code, status.HTTP_200_OK)
+            repos1 = res1.json()["data"]["repositories"]
+            self.assertEqual(len(repos1), 1)
+            self.assertEqual(repos1[0]["name"], "campus-tracker")
+
+            # Feature repo, then repeat sync and ensure featured flag survives repeated sync cleanly
+            repo_id = repos1[0]["id"]
+            self.client.patch(f"/api/v1/github/repositories/{repo_id}/", {"is_featured": True}, format="json")
+
+            res2 = self.client.post("/api/v1/github/sync/", {"username": "real-student-gh"}, format="json")
+            self.assertEqual(res2.status_code, status.HTTP_200_OK)
+            self.assertEqual(len(res2.json()["data"]["repositories"]), 1)
+            self.assertTrue(res2.json()["data"]["repositories"][0]["is_featured"])
+
+        # 2. Valid GitHub user with zero public repositories
+        empty_payload = {
+            "username": "quiet-student",
+            "profile_url": "https://github.com/quiet-student",
+            "avatar_url": "",
+            "repositories": [],
+        }
+        with patch("apps.github_portfolio.views.fetch_github_user_portfolio", return_value=empty_payload):
+            res_empty = self.client.post("/api/v1/github/sync/", {"username": "quiet-student"}, format="json")
+            self.assertEqual(res_empty.status_code, status.HTTP_200_OK)
+            self.assertEqual(res_empty.json()["data"]["repositories"], [])
+            self.assertEqual(float(res_empty.json()["data"]["overall_relevance_score"]), 0.0)
+
+        # 3. GitHub user not found -> 404 NOT_FOUND
+        with patch(
+            "apps.github_portfolio.views.fetch_github_user_portfolio",
+            side_effect=GitHubUserNotFoundError("GitHub user 'ghost' was not found."),
+        ):
+            res_nf = self.client.post("/api/v1/github/sync/", {"username": "ghost-user-999"}, format="json")
+            self.assertEqual(res_nf.status_code, status.HTTP_404_NOT_FOUND)
+
+        # 4. Rate limit -> 429 RATE_LIMITED
+        with patch(
+            "apps.github_portfolio.views.fetch_github_user_portfolio",
+            side_effect=GitHubRateLimitError("Rate limit exceeded."),
+        ):
+            res_rl = self.client.post("/api/v1/github/sync/", {"username": "octocat"}, format="json")
+            self.assertEqual(res_rl.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+        # 5. API failure -> 503 SERVICE_UNAVAILABLE (no fake repos created)
+        with patch(
+            "apps.github_portfolio.views.fetch_github_user_portfolio",
+            side_effect=GitHubUnavailableError("GitHub unreachable."),
+        ):
+            res_down = self.client.post("/api/v1/github/sync/", {"username": "octocat"}, format="json")
+            self.assertEqual(res_down.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(res_down.json()["error"]["code"], "SERVICE_UNAVAILABLE")
+
     def test_cross_user_isolation(self):
         other_gh = GitHubProfile.objects.create(
             student=self.other_profile,

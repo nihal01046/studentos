@@ -98,69 +98,45 @@ def run_smoke():
     assert "top_skill_gaps" in cohort_data, "Missing top_skill_gaps in cohort data"
 
     dist = cohort_data["distribution"]
-    assert dist["total_students"] >= 1, "Expected total_students >= 1"
+    assert dist["total_students"] == 0, f"Unaffiliated student must not leak global cohort counts, got {dist['total_students']}"
+    assert dist["small_sample_warning"] is True
     assert "quartiles" in dist, "Missing quartiles in distribution"
     assert "0_25" in dist["quartiles"], "Missing 0_25 quartile"
     assert "76_100" in dist["quartiles"], "Missing 76_100 quartile"
-    print(f"  -> Total cohort students: {dist['total_students']}, Mean: {dist['average_readiness']}%, Median: {dist['median_readiness']}%")
-    print("  -> Cohort distribution analytics verified.")
+    print("  -> Verified unaffiliated user receives isolated 0-leak cohort distribution.")
 
-    # 3. Schedule a College Placement Drive
-    print("\n[3/7] Creating new campus placement drive...")
+    # 3. Verify Student Role is Denied Drive Creation (403)
+    print("\n[3/6] Verifying student role cannot create placement drives (403)...")
     drive_payload = {
-        "company_name": "Wipro Technologies",
+        "company_name": "Unauthorized Corp",
         "role_title": "Project Engineer",
         "drive_date": str(datetime.date.today() + datetime.timedelta(days=14)),
         "eligible_courses": ["btech", "mca"],
         "minimum_readiness_score": 50.0,
         "package_lpa": 6.5,
         "status": "upcoming",
-        "description": "Annual on-campus placement drive for final year B.Tech and MCA candidates.",
+        "description": "Should be rejected for student users.",
     }
-    status, raw_drive = client.request("POST", "/college/drives/", drive_payload)
-    assert status == 201, f"Drive creation failed ({status}): {raw_drive}"
-    drive_data = unwrap(raw_drive)
-    drive_id = drive_data["id"]
-    assert drive_data["company_name"] == "Wipro Technologies"
-    print(f"  -> Drive created with ID: {drive_id}")
+    status, denied_drive = client.request("POST", "/college/drives/", drive_payload)
+    assert status == 403, f"Expected 403 Forbidden for student drive creation, got {status}: {denied_drive}"
+    print("  -> Verified 403 Forbidden for student POST /college/drives/.")
 
-    # 4. List Placement Drives
-    print("\n[4/7] Listing campus placement drives...")
+    # 4. List Scoped Placement Drives
+    print("\n[4/6] Listing college-scoped placement drives...")
     status, raw_drives_list = client.request("GET", "/college/drives/")
     assert status == 200, f"Failed to list drives ({status}): {raw_drives_list}"
     drives_list = unwrap(raw_drives_list)
-    assert any(d["id"] == drive_id for d in drives_list), "Created drive not found in listing"
-    print(f"  -> Found {len(drives_list)} campus drive(s).")
+    assert isinstance(drives_list, list), "Expected list of placement drives"
+    print(f"  -> Returned {len(drives_list)} visible scoped drive(s).")
 
-    # 5. Apply for Placement Drive
-    print("\n[5/7] Submitting student application for campus placement drive...")
-    apply_payload = {
-        "notes": "Verified DSA and readiness score of 50%+ achieved.",
-    }
-    status, raw_app = client.request("POST", f"/college/drives/{drive_id}/apply/", apply_payload)
-    assert status == 201, f"Drive application failed ({status}): {raw_app}"
-    app_data = unwrap(raw_app)
-    assert app_data["status"] == "applied"
-    assert app_data["drive_id"] == drive_id
-    print(f"  -> Successfully applied for drive {drive_id}. Status: {app_data['status']}")
-
-    # 6. Retrieve Platform Administrative Metrics
-    print("\n[6/7] Retrieving global platform administrative metrics...")
+    # 5. Verify Student Role is Denied Admin Metrics (403)
+    print("\n[5/6] Verifying student role cannot view global admin metrics (403)...")
     status, raw_admin = client.request("GET", "/admin/metrics/")
-    assert status == 200, f"Admin metrics failed ({status}): {raw_admin}"
-    admin_data = unwrap(raw_admin)
-    assert admin_data["total_registered_users"] >= 1
-    assert admin_data["total_student_profiles"] >= 1
-    assert admin_data["total_placement_drives"] >= 1
-    assert admin_data["total_drive_applications"] >= 1
-    print("  -> Admin metrics verified:")
-    print(f"     * Users: {admin_data['total_registered_users']}")
-    print(f"     * Profiles: {admin_data['total_student_profiles']}")
-    print(f"     * Placement Drives: {admin_data['total_placement_drives']}")
-    print(f"     * Drive Applications: {admin_data['total_drive_applications']}")
+    assert status == 403, f"Expected 403 Forbidden for student admin metrics, got {status}: {raw_admin}"
+    print("  -> Verified 403 Forbidden for student GET /admin/metrics/.")
 
-    # 7. Unauthenticated Protection Verification
-    print("\n[7/7] Verifying unauthenticated security protection...")
+    # 6. Unauthenticated Protection Verification
+    print("\n[6/6] Verifying unauthenticated security protection...")
     unauth_client = HttpClient()
     status, unauth_data = unauth_client.request("GET", "/college/cohort/")
     assert status == 401, f"Expected 401 Unauthorized for unauth cohort request, got {status}"
@@ -171,7 +147,7 @@ def run_smoke():
     print("  -> 401 Unauthorized properly enforced on all institutional endpoints.")
 
     print("\n" + "=" * 65)
-    print("PASS: All 7 Phase 10 assertions verified successfully!")
+    print("PASS: All Phase 10 security & scoping assertions verified!")
     print("=" * 65)
 
 

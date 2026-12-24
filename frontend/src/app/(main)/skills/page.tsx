@@ -9,16 +9,14 @@ import {
   AlertCircle,
   CheckCircle2,
   TrendingUp,
-  Award,
-  Layers,
-  ChevronRight,
   Plus,
   Save,
   HelpCircle,
+  Trash2,
 } from "lucide-react";
 
 interface SkillItem {
-  id: string;
+  id: string | number;
   name: string;
   slug: string;
   category: string;
@@ -105,6 +103,8 @@ export default function SkillsPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"skills" | "gaps" | "readiness">("skills");
   const [selectedRoleSlug, setSelectedRoleSlug] = useState<string>("");
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Queries
   const { data: mySkills, isLoading: loadingSkills } = useQuery<StudentSkill[]>({
@@ -112,12 +112,24 @@ export default function SkillsPage() {
     queryFn: () => apiClient<StudentSkill[]>("/api/v1/skills/mine/"),
   });
 
-  const { data: refSkills } = useQuery<SkillItem[]>({
+  const { data: refSkills = [] } = useQuery<SkillItem[]>({
     queryKey: ["ref-skills"],
-    queryFn: () => apiClient<SkillItem[]>("/api/v1/profile/reference/skills/"),
+    queryFn: async () => {
+      try {
+        const res = await apiClient<SkillItem[] | { skills: SkillItem[] }>("/api/v1/careers/skills/");
+        const list = Array.isArray(res) ? res : (res?.skills ?? []);
+        if (list.length > 0) return list;
+      } catch {
+        // Fallback to reference curated list if full catalog endpoint is unavailable
+      }
+      const fallback = await apiClient<SkillItem[] | { skills: SkillItem[] }>(
+        "/api/v1/profile/reference/skills/"
+      );
+      return Array.isArray(fallback) ? fallback : (fallback?.skills ?? []);
+    },
   });
 
-  const { data: jobRoles } = useQuery<JobRole[]>({
+  const { data: jobRoles = [] } = useQuery<JobRole[]>({
     queryKey: ["job-roles"],
     queryFn: () => apiClient<JobRole[]>("/api/v1/careers/roles/"),
   });
@@ -130,27 +142,63 @@ export default function SkillsPage() {
       ),
   });
 
-  const { data: readiness, isLoading: loadingReadiness } = useQuery<ReadinessData>({
+  const { data: readiness } = useQuery<ReadinessData>({
     queryKey: ["readiness"],
     queryFn: () => apiClient<ReadinessData>("/api/v1/readiness/"),
   });
 
-  // Local state for skill edits
-  const [editSkills, setEditSkills] = useState<Record<string, { level: number; provenance: string }>>({});
+  // Local state for skill edits and quick-add form
+  const [editSkills, setEditSkills] = useState<
+    Record<string, { level: number; provenance: StudentSkill["provenance"] }>
+  >({});
   const [newSkillSlug, setNewSkillSlug] = useState("");
+  const [newSkillLevel, setNewSkillLevel] = useState(50);
+  const [newSkillProvenance, setNewSkillProvenance] =
+    useState<StudentSkill["provenance"]>("self");
+
+  const invalidateCareerQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ["student-skills"] });
+    queryClient.invalidateQueries({ queryKey: ["gaps"] });
+    queryClient.invalidateQueries({ queryKey: ["gap-summary"] });
+    queryClient.invalidateQueries({ queryKey: ["readiness"] });
+    queryClient.invalidateQueries({ queryKey: ["daily-actions"] });
+    queryClient.invalidateQueries({ queryKey: ["roadmap"] });
+  };
 
   const updateSkillsMutation = useMutation({
-    mutationFn: (skillsPayload: any) =>
+    mutationFn: (skillsPayload: Array<{ skill_slug: string; level: number; provenance: string }>) =>
       apiClient("/api/v1/skills/mine/", {
         method: "PUT",
         body: JSON.stringify({ skills: skillsPayload }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["student-skills"] });
-      queryClient.invalidateQueries({ queryKey: ["gaps"] });
-      queryClient.invalidateQueries({ queryKey: ["readiness"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
-      alert("Skills updated successfully.");
+      setErrorMessage(null);
+      setStatusMessage("Skills updated and skill gaps recalculated.");
+      setNewSkillSlug("");
+      setNewSkillLevel(50);
+      setNewSkillProvenance("self");
+      setEditSkills({});
+      invalidateCareerQueries();
+    },
+    onError: (err: any) => {
+      setStatusMessage(null);
+      setErrorMessage(err?.error?.message || "Failed to update skills.");
+    },
+  });
+
+  const deleteSkillMutation = useMutation({
+    mutationFn: (slug: string) =>
+      apiClient(`/api/v1/skills/mine/${encodeURIComponent(slug)}/`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      setErrorMessage(null);
+      setStatusMessage("Skill removed and gap analysis updated.");
+      invalidateCareerQueries();
+    },
+    onError: (err: any) => {
+      setStatusMessage(null);
+      setErrorMessage(err?.error?.message || "Failed to remove skill.");
     },
   });
 
@@ -161,9 +209,14 @@ export default function SkillsPage() {
         body: JSON.stringify({ role_slug: roleSlug }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["gaps"] });
-      queryClient.invalidateQueries({ queryKey: ["readiness"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+      setErrorMessage(null);
+      setStatusMessage("Primary target career role updated.");
+      invalidateCareerQueries();
+      queryClient.invalidateQueries({ queryKey: ["profile"] });
+    },
+    onError: (err: any) => {
+      setStatusMessage(null);
+      setErrorMessage(err?.error?.message || "Failed to update target career role.");
     },
   });
 
@@ -173,39 +226,76 @@ export default function SkillsPage() {
         method: "POST",
       }),
     onSuccess: () => {
-      alert("Today's readiness snapshot saved successfully.");
+      setErrorMessage(null);
+      setStatusMessage("Today's readiness snapshot saved successfully.");
       queryClient.invalidateQueries({ queryKey: ["readiness-history"] });
+    },
+    onError: (err: any) => {
+      setStatusMessage(null);
+      setErrorMessage(err?.error?.message || "Failed to record readiness snapshot.");
     },
   });
 
-  const handleLevelChange = (slug: string, level: number, currentProv: string) => {
+  const handleLevelChange = (
+    slug: string,
+    level: number,
+    fallbackProv: StudentSkill["provenance"]
+  ) => {
     setEditSkills((prev) => ({
       ...prev,
-      [slug]: { level, provenance: prev[slug]?.provenance || currentProv || "self" },
+      [slug]: {
+        level,
+        provenance: prev[slug]?.provenance || fallbackProv || "self",
+      },
+    }));
+  };
+
+  const handleProvenanceChange = (
+    slug: string,
+    provenance: StudentSkill["provenance"],
+    fallbackLevel: number
+  ) => {
+    setEditSkills((prev) => ({
+      ...prev,
+      [slug]: {
+        level: prev[slug]?.level ?? fallbackLevel,
+        provenance,
+      },
     }));
   };
 
   const handleSaveAllSkills = () => {
     const currentList = mySkills || [];
-    const payload = currentList.map((s) => {
+    const bySlug = new Map<string, { skill_slug: string; level: number; provenance: string }>();
+
+    for (const s of currentList) {
       const edit = editSkills[s.skill.slug];
-      return {
+      bySlug.set(s.skill.slug, {
         skill_slug: s.skill.slug,
         level: edit !== undefined ? edit.level : s.level,
         provenance: edit?.provenance || s.provenance,
-      };
-    });
-
-    if (newSkillSlug) {
-      payload.push({
-        skill_slug: newSkillSlug,
-        level: editSkills[newSkillSlug]?.level || 50,
-        provenance: editSkills[newSkillSlug]?.provenance || "self",
       });
     }
 
+    if (newSkillSlug && !bySlug.has(newSkillSlug)) {
+      bySlug.set(newSkillSlug, {
+        skill_slug: newSkillSlug,
+        level: newSkillLevel,
+        provenance: newSkillProvenance,
+      });
+    }
+
+    const payload = Array.from(bySlug.values());
+    if (payload.length === 0) return;
+
     updateSkillsMutation.mutate(payload);
   };
+
+  const availableRefSkills = Array.isArray(refSkills)
+    ? refSkills.filter((r) => !mySkills?.some((m) => m.skill.slug === r.slug))
+    : [];
+
+  const readinessScore = readiness?.score ?? 50;
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -223,6 +313,7 @@ export default function SkillsPage() {
         {/* Tab Switcher */}
         <div className="flex items-center gap-1 bg-muted p-1 rounded-lg">
           <button
+            type="button"
             onClick={() => setActiveTab("skills")}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
               activeTab === "skills"
@@ -233,6 +324,7 @@ export default function SkillsPage() {
             My Skills ({mySkills?.length || 0})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab("gaps")}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
               activeTab === "gaps"
@@ -243,6 +335,7 @@ export default function SkillsPage() {
             Skill Gaps Matrix
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab("readiness")}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
               activeTab === "readiness"
@@ -250,10 +343,30 @@ export default function SkillsPage() {
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            Readiness ({readiness?.score || 50}/100)
+            Readiness ({readinessScore}/100)
           </button>
         </div>
       </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          className="p-3.5 text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{statusMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div
+          role="alert"
+          className="p-3.5 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
 
       {/* TAB 1: MY SKILLS */}
       {activeTab === "skills" && (
@@ -267,8 +380,9 @@ export default function SkillsPage() {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={handleSaveAllSkills}
-                disabled={updateSkillsMutation.isPending}
+                disabled={updateSkillsMutation.isPending || ((mySkills?.length || 0) === 0 && !newSkillSlug)}
                 className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground text-xs font-medium rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
@@ -282,7 +396,8 @@ export default function SkillsPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {mySkills.map((s) => {
                   const currentLevel = editSkills[s.skill.slug]?.level ?? s.level;
-                  const discount = s.provenance === "self" ? 0.85 : 1.0;
+                  const currentProv = editSkills[s.skill.slug]?.provenance ?? s.provenance;
+                  const discount = currentProv === "self" ? 0.85 : 1.0;
                   const effective = Math.round(currentLevel * discount);
 
                   return (
@@ -297,18 +412,34 @@ export default function SkillsPage() {
                             {s.skill.category}
                           </span>
                         </div>
-                        <div className="text-right">
-                          <span className="text-xs font-bold text-foreground">{currentLevel}%</span>
-                          {s.provenance === "self" && (
-                            <span className="text-[10px] text-muted-foreground block">
-                              Eff: {effective}% (85% disc.)
-                            </span>
-                          )}
+                        <div className="flex items-center gap-2">
+                          <div className="text-right">
+                            <span className="text-xs font-bold text-foreground">{currentLevel}%</span>
+                            {currentProv === "self" && (
+                              <span className="text-[10px] text-muted-foreground block">
+                                Eff: {effective}% (85% disc.)
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => deleteSkillMutation.mutate(s.skill.slug)}
+                            disabled={deleteSkillMutation.isPending}
+                            aria-label={`Remove ${s.skill.name}`}
+                            title={`Remove ${s.skill.name}`}
+                            className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
 
                       {/* Slider */}
+                      <label htmlFor={`skill-level-${s.skill.slug}`} className="sr-only">
+                        {s.skill.name} proficiency level
+                      </label>
                       <input
+                        id={`skill-level-${s.skill.slug}`}
                         type="range"
                         min="0"
                         max="100"
@@ -319,8 +450,28 @@ export default function SkillsPage() {
                         className="w-full accent-primary h-1.5 bg-muted rounded-lg cursor-pointer"
                       />
 
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-2">
-                        <span>Provenance: <strong className="text-foreground capitalize">{s.provenance}</strong></span>
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-2 gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <label htmlFor={`prov-${s.skill.slug}`}>Provenance:</label>
+                          <select
+                            id={`prov-${s.skill.slug}`}
+                            value={currentProv}
+                            onChange={(e) =>
+                              handleProvenanceChange(
+                                s.skill.slug,
+                                e.target.value as StudentSkill["provenance"],
+                                s.level
+                              )
+                            }
+                            className="bg-background border border-border rounded px-1.5 py-0.5 text-[11px] text-foreground capitalize focus:ring-1 focus:ring-primary focus:outline-none"
+                          >
+                            <option value="self">Self Reported</option>
+                            <option value="project">Project Evidence</option>
+                            <option value="quiz">Quiz Verified</option>
+                            <option value="github">GitHub Analyzed</option>
+                            <option value="certificate">Certificate Verified</option>
+                          </select>
+                        </div>
                         <span>0% = None &bull; 100% = Expert</span>
                       </div>
                     </div>
@@ -338,34 +489,80 @@ export default function SkillsPage() {
             )}
 
             {/* Quick Add Skill Form */}
-            <div className="mt-6 pt-5 border-t border-border flex flex-col sm:flex-row gap-3 items-end">
-              <div className="flex-1 w-full">
-                <label className="text-xs font-semibold text-foreground block mb-1">
-                  Add from Reference Catalog
+            <div className="mt-6 pt-5 border-t border-border grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-5">
+                <label
+                  htmlFor="add-skill-select"
+                  className="text-xs font-semibold text-foreground block mb-1"
+                >
+                  Add from Reference Catalog ({availableRefSkills.length} available)
                 </label>
                 <select
+                  id="add-skill-select"
                   value={newSkillSlug}
                   onChange={(e) => setNewSkillSlug(e.target.value)}
                   className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                 >
                   <option value="">Select a skill to add...</option>
-                  {refSkills
-                    ?.filter((r) => !mySkills?.some((m) => m.skill.slug === r.slug))
-                    .map((r) => (
-                      <option key={r.slug} value={r.slug}>
-                        {r.name} ({r.category})
-                      </option>
-                    ))}
+                  {availableRefSkills.map((r) => (
+                    <option key={r.slug} value={r.slug}>
+                      {r.name} ({r.category})
+                    </option>
+                  ))}
                 </select>
               </div>
-              <button
-                type="button"
-                onClick={handleSaveAllSkills}
-                disabled={!newSkillSlug || updateSkillsMutation.isPending}
-                className="w-full sm:w-auto px-4 py-2 bg-secondary text-secondary-foreground text-xs font-medium rounded-lg hover:bg-secondary/80 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" /> Add Skill
-              </button>
+
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="add-skill-level"
+                  className="text-xs font-semibold text-foreground block mb-1"
+                >
+                  Level ({newSkillLevel}%)
+                </label>
+                <input
+                  id="add-skill-level"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={newSkillLevel}
+                  onChange={(e) => setNewSkillLevel(parseInt(e.target.value, 10))}
+                  className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer my-2"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="add-skill-prov"
+                  className="text-xs font-semibold text-foreground block mb-1"
+                >
+                  Source
+                </label>
+                <select
+                  id="add-skill-prov"
+                  value={newSkillProvenance}
+                  onChange={(e) =>
+                    setNewSkillProvenance(e.target.value as StudentSkill["provenance"])
+                  }
+                  className="w-full bg-background border border-border rounded-lg px-2.5 py-2 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
+                >
+                  <option value="self">Self</option>
+                  <option value="project">Project</option>
+                  <option value="quiz">Quiz</option>
+                  <option value="github">GitHub</option>
+                  <option value="certificate">Certificate</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={handleSaveAllSkills}
+                  disabled={!newSkillSlug || updateSkillsMutation.isPending}
+                  className="w-full px-4 py-2 bg-secondary text-secondary-foreground text-xs font-medium rounded-lg hover:bg-secondary/80 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" /> Add Skill
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -378,21 +575,27 @@ export default function SkillsPage() {
           <div className="bg-card border border-border rounded-xl p-5 shadow-sm">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
-                <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                <label
+                  htmlFor="target-role-select"
+                  className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase block"
+                >
                   Target Career Role
-                </span>
+                </label>
                 <div className="flex items-center gap-3 mt-1">
                   <select
+                    id="target-role-select"
                     value={selectedRoleSlug || gapAnalysis?.role?.slug || ""}
                     onChange={(e) => {
                       const slug = e.target.value;
                       setSelectedRoleSlug(slug);
-                      setGoalMutation.mutate(slug);
+                      if (slug) {
+                        setGoalMutation.mutate(slug);
+                      }
                     }}
                     className="bg-background border border-border rounded-lg px-3 py-1.5 text-sm font-semibold text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                   >
                     <option value="">Select Target Role...</option>
-                    {jobRoles?.map((r) => (
+                    {jobRoles.map((r) => (
                       <option key={r.slug} value={r.slug}>
                         {r.title} ({r.family})
                       </option>
@@ -416,19 +619,23 @@ export default function SkillsPage() {
                 <div className="text-xs space-y-0.5">
                   <div>
                     <span className="text-destructive font-bold">
-                      {gapAnalysis?.summary.critical || 0}
+                      {gapAnalysis?.summary?.critical || 0}
                     </span>{" "}
                     Critical gaps
                   </div>
                   <div>
                     <span className="text-amber-500 font-bold">
-                      {gapAnalysis?.summary.high || 0}
+                      {gapAnalysis?.summary?.high || 0}
                     </span>{" "}
                     High priority
                   </div>
                 </div>
               </div>
             </div>
+
+            {loadingGaps && (
+              <div className="mt-4 text-xs text-muted-foreground">Computing skill gap matrix...</div>
+            )}
 
             {/* Top 3 Prioritized Actions */}
             {gapAnalysis?.top_actions && gapAnalysis.top_actions.length > 0 && (
@@ -522,7 +729,9 @@ export default function SkillsPage() {
                             {g.gap_points > 0 ? `-${g.gap_points} pts` : "None"}
                           </td>
                           <td className="py-3 px-4">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${priorityColor}`}>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${priorityColor}`}
+                            >
                               {g.priority}
                             </span>
                           </td>
@@ -571,9 +780,7 @@ export default function SkillsPage() {
                 </span>
               </div>
               <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-black text-foreground">
-                  {readiness ? readiness.score : 50}
-                </span>
+                <span className="text-4xl font-black text-foreground">{readinessScore}</span>
                 <span className="text-muted-foreground font-semibold">/100</span>
               </div>
               <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
@@ -583,6 +790,7 @@ export default function SkillsPage() {
 
             <div className="flex flex-col gap-2">
               <button
+                type="button"
                 onClick={() => snapshotMutation.mutate()}
                 disabled={snapshotMutation.isPending}
                 className="px-4 py-2.5 bg-primary text-primary-foreground text-xs font-semibold rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
@@ -649,7 +857,7 @@ export default function SkillsPage() {
                     <div className="mt-3 pt-2.5 border-t border-border/60 text-[10px] text-muted-foreground flex justify-between font-mono">
                       <span>Contribution</span>
                       <span className="font-semibold text-foreground">
-                        +{comp.weighted_contribution.toFixed(1)} pts
+                        +{(comp.weighted_contribution ?? 0).toFixed(1)} pts
                       </span>
                     </div>
                   </div>
@@ -665,7 +873,9 @@ export default function SkillsPage() {
               </span>
               <div className="mt-2 text-sm font-bold text-foreground">
                 {readiness?.strongest ? (
-                  <span className="capitalize">{readiness.strongest.key.replace("_", " ")} ({readiness.strongest.score}%)</span>
+                  <span className="capitalize">
+                    {readiness.strongest.key.replace("_", " ")} ({readiness.strongest.score}%)
+                  </span>
                 ) : (
                   <span className="text-muted-foreground">None measured yet</span>
                 )}
@@ -678,7 +888,9 @@ export default function SkillsPage() {
               </span>
               <div className="mt-2 text-sm font-bold text-foreground">
                 {readiness?.weakest ? (
-                  <span className="capitalize">{readiness.weakest.key.replace("_", " ")} ({readiness.weakest.score}%)</span>
+                  <span className="capitalize">
+                    {readiness.weakest.key.replace("_", " ")} ({readiness.weakest.score}%)
+                  </span>
                 ) : (
                   <span className="text-muted-foreground">None measured yet</span>
                 )}

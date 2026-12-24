@@ -1,5 +1,5 @@
 """
-StudentOS Deterministic Résumé ATS & Section Analyzer
+StudentOS Deterministic Resume ATS & Section Analyzer
 Zero LLM hallucination. Pure deterministic scoring based on section presence, metrics, and keyword coverage.
 """
 
@@ -74,11 +74,15 @@ def analyze_resume_content(raw_text: str, sections: dict, target_role: Optional[
             keyword_score = int(round(coverage_ratio * 25.0))
 
     # 3. Measurable Metrics Density (15 points total)
-    # Counts percentages, numbers with units (e.g. 40%, 2x, 500+ users, 10ms)
-    metric_matches = re.findall(r"\b\d+([%\+xX]|ms|s|k|M|users|requests)?\b", raw_text or "")
-    # Filter out simple years like 2024, 2025
-    valid_metrics = [m for m in metric_matches if m not in ("2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027")]
-    metric_count = len(valid_metrics)
+    # Strip phone numbers and standalone calendar years (e.g. 2022, 2026) before counting achievements
+    metrics_text = re.sub(r"(?:\+91[\-\s]?)?[6-9]\d{9}\b", " ", raw_text or "")
+    metrics_text = re.sub(r"\b(?:19|20)\d{2}\b", " ", metrics_text)
+    metric_matches = re.findall(
+        r"\b\d+(?:\.\d+)?(?:\+|%|[xX]\b|\s*(?:ms|sec|seconds|mins|minutes|hrs|hours|kb|mb|gb|tb|k|m|b|lpa|users|customers|students|requests|req/s|rps|qps|endpoints|tests)\b)",
+        metrics_text,
+        flags=re.IGNORECASE,
+    )
+    metric_count = len(metric_matches)
 
     if metric_count >= 5:
         metric_score = 15

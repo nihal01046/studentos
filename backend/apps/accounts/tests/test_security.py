@@ -40,3 +40,23 @@ class SecurityTests(TestCase):
         self.assertEqual(self.user.plan, "free")
         self.assertFalse(self.user.is_staff)
         self.assertFalse(self.user.is_superuser)
+
+    def test_production_settings_requires_secure_secret_key(self):
+        """Production settings must refuse missing or insecure dev SECRET_KEY."""
+        import importlib
+        import os
+        from unittest.mock import patch
+        from django.core.exceptions import ImproperlyConfigured
+
+        with patch.dict(os.environ, {"DJANGO_SECRET_KEY": "", "ALLOWED_HOSTS": "example.com"}):
+            with self.assertRaises(ImproperlyConfigured):
+                import config.settings.prod as prod_mod
+                importlib.reload(prod_mod)
+
+        with patch.dict(
+            os.environ,
+            {"DJANGO_SECRET_KEY": "studentos-insecure-dev-secret-key-change-in-production"},
+        ):
+            with self.assertRaises(ImproperlyConfigured):
+                import config.settings.prod as prod_mod
+                importlib.reload(prod_mod)

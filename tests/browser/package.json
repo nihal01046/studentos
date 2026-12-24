@@ -1,0 +1,11 @@
+{
+  "name": "studentos-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node verify_root_routes.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.59.0"
+  }
+}

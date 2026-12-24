@@ -65,6 +65,15 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]) {
       resHeaders.set(key, val);
     });
 
+    if ([204, 205, 304].includes(backendRes.status)) {
+      resHeaders.delete("content-length");
+      return new NextResponse(null, {
+        status: backendRes.status,
+        statusText: backendRes.statusText,
+        headers: resHeaders,
+      });
+    }
+
     const data = await backendRes.arrayBuffer();
     return new NextResponse(data, {
       status: backendRes.status,

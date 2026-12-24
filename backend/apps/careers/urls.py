@@ -12,12 +12,16 @@ from apps.careers.views import (
     ReadinessHistoryView,
     ReadinessSnapshotView,
     ReadinessView,
+    SkillCatalogListView,
+    StudentSkillDetailView,
     StudentSkillsView,
 )
 
 urlpatterns = [
     # Skills
     path("skills/mine/", StudentSkillsView.as_view(), name="student-skills"),
+    path("skills/mine/<slug:slug>/", StudentSkillDetailView.as_view(), name="student-skill-detail"),
+    path("careers/skills/", SkillCatalogListView.as_view(), name="careers-skills-list"),
     # Careers & Roles
     path("careers/roles/", JobRoleListView.as_view(), name="careers-roles-list"),
     path("careers/roles/<slug:slug>/", JobRoleDetailView.as_view(), name="careers-roles-detail"),

@@ -47,6 +47,38 @@ def _get_student_profile(user) -> StudentProfile:
     return profile
 
 
+class SkillCatalogListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="careers_skills_catalog_list",
+        responses={200: SkillSerializer(many=True)},
+        summary="List full catalog of skills",
+    )
+    def get(self, request):
+        skills = Skill.objects.all().order_by("category", "name")
+        return Response(SkillSerializer(skills, many=True).data)
+
+
+class StudentSkillDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="careers_skills_mine_delete",
+        summary="Remove a declared skill from the student's profile",
+    )
+    def delete(self, request, slug):
+        profile = _get_student_profile(request.user)
+        student_skill = get_object_or_404(
+            StudentSkill,
+            profile=profile,
+            skill__slug=slug,
+            deleted_at__isnull=True,
+        )
+        student_skill.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class StudentSkillsView(APIView):
     permission_classes = [IsAuthenticated]
 

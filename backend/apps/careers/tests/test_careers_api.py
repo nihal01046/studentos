@@ -173,3 +173,26 @@ class CareersApiTestCase(TestCase):
 
         self.assertEqual(snap1_id, snap2_id)
         self.assertEqual(ReadinessSnapshot.objects.filter(profile=self.profile_a).count(), 1)
+
+    def test_skill_catalog_and_delete_flow(self):
+        """Authenticated user can list catalog skills and soft-delete their own skill; cross-user delete returns 404."""
+        unauth = APIClient()
+        self.assertEqual(unauth.get("/api/v1/careers/skills/").status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.force_authenticate(user=self.user_a)
+        res_cat = self.client.get("/api/v1/careers/skills/")
+        self.assertEqual(res_cat.status_code, status.HTTP_200_OK)
+        slugs = [s["slug"] for s in res_cat.json()["data"]]
+        self.assertIn("python", slugs)
+
+        StudentSkill.objects.create(profile=self.profile_a, skill=self.skill_py, level=75, provenance="self")
+
+        # User B cannot delete User A's skill
+        self.client.force_authenticate(user=self.user_b)
+        self.assertEqual(self.client.delete("/api/v1/skills/mine/python/").status_code, status.HTTP_404_NOT_FOUND)
+
+        # User A can delete their own skill cleanly
+        self.client.force_authenticate(user=self.user_a)
+        res_del = self.client.delete("/api/v1/skills/mine/python/")
+        self.assertEqual(res_del.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(StudentSkill.objects.filter(profile=self.profile_a, deleted_at__isnull=True).count(), 0)

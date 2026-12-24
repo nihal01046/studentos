@@ -31,35 +31,89 @@ class InstitutionalAggregatorUnitTests(TestCase):
 class InstitutionalAPITests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.user = User.objects.create_user(
-            email="college_tester@example.com",
-            password="StrongPassword123!",
-            first_name="College",
-            last_name="Student",
-        )
-        self.college = ReferenceCollege.objects.create(
+        self.college_a = ReferenceCollege.objects.create(
             name="Delhi Technological University",
             state="Delhi",
             city="New Delhi",
         )
-        self.profile, _ = StudentProfile.objects.get_or_create(user=self.user)
-        self.profile.college = self.college
-        self.profile.course = "btech"
-        self.profile.save()
-        self.client.force_authenticate(user=self.user)
+        self.college_b = ReferenceCollege.objects.create(
+            name="NIT Calicut",
+            state="Kerala",
+            city="Kozhikode",
+        )
 
-    def test_get_college_cohort(self):
-        res = self.client.get("/api/v1/college/cohort/")
-        self.assertEqual(res.status_code, status.HTTP_200_OK)
-        data = res.json()["data"]
-        self.assertEqual(data["college_name"], "Delhi Technological University")
-        self.assertIn("distribution", data)
-        self.assertIn("top_skill_gaps", data)
+        # Student in College A
+        self.student_a = User.objects.create_user(
+            email="student_a@dtu.ac.in",
+            password="StrongPassword123!",
+            first_name="Student",
+            last_name="A",
+            role="student",
+        )
+        self.profile_a, _ = StudentProfile.objects.get_or_create(user=self.student_a)
+        self.profile_a.college = self.college_a
+        self.profile_a.course = "btech"
+        self.profile_a.save()
 
-    def test_create_and_apply_placement_drive(self):
-        # 1. Create drive
-        drive_payload = {
-            "company_name": "Acme Systems India",
+        # Student in College B
+        self.student_b = User.objects.create_user(
+            email="student_b@nitc.ac.in",
+            password="StrongPassword123!",
+            first_name="Student",
+            last_name="B",
+            role="student",
+        )
+        self.profile_b, _ = StudentProfile.objects.get_or_create(user=self.student_b)
+        self.profile_b.college = self.college_b
+        self.profile_b.course = "btech"
+        self.profile_b.save()
+
+        # Mentor user
+        self.mentor = User.objects.create_user(
+            email="mentor@example.com",
+            password="StrongPassword123!",
+            first_name="Industry",
+            last_name="Mentor",
+            role="mentor",
+        )
+
+        # TPO in College A
+        self.tpo_a = User.objects.create_user(
+            email="tpo_a@dtu.ac.in",
+            password="StrongPassword123!",
+            first_name="TPO",
+            last_name="A",
+            role="tpo",
+        )
+        self.tpo_profile_a, _ = StudentProfile.objects.get_or_create(user=self.tpo_a)
+        self.tpo_profile_a.college = self.college_a
+        self.tpo_profile_a.save()
+
+        # TPO in College B
+        self.tpo_b = User.objects.create_user(
+            email="tpo_b@nitc.ac.in",
+            password="StrongPassword123!",
+            first_name="TPO",
+            last_name="B",
+            role="tpo",
+        )
+        self.tpo_profile_b, _ = StudentProfile.objects.get_or_create(user=self.tpo_b)
+        self.tpo_profile_b.college = self.college_b
+        self.tpo_profile_b.save()
+
+        # Admin user
+        self.admin = User.objects.create_user(
+            email="admin@studentos.local",
+            password="StrongPassword123!",
+            first_name="Platform",
+            last_name="Admin",
+            role="admin",
+            is_staff=True,
+        )
+
+    def _drive_payload(self, company="Acme Systems India"):
+        return {
+            "company_name": company,
             "role_title": "Associate Backend Engineer",
             "drive_date": (datetime.date.today() + datetime.timedelta(days=14)).isoformat(),
             "eligible_courses": ["btech", "mca"],
@@ -67,23 +121,162 @@ class InstitutionalAPITests(TestCase):
             "package_lpa": 12.5,
             "description": "On-campus placement drive for software engineers.",
         }
-        res = self.client.post("/api/v1/college/drives/", drive_payload, format="json")
-        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
-        drive_id = res.json()["data"]["id"]
 
-        # 2. List drives
-        res = self.client.get("/api/v1/college/drives/")
+    def test_get_college_cohort(self):
+        self.client.force_authenticate(user=self.student_a)
+        res = self.client.get("/api/v1/college/cohort/")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(res.json()["data"]), 1)
+        data = res.json()["data"]
+        self.assertEqual(data["college_name"], "Delhi Technological University")
+        self.assertIn("distribution", data)
+        self.assertIn("top_skill_gaps", data)
 
-        # 3. Apply for drive
-        res = self.client.post(f"/api/v1/college/drives/{drive_id}/apply/", {"notes": "Interested in backend roles."}, format="json")
-        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(res.json()["data"]["status"], "applied")
+    def test_role_authorization_for_drive_creation(self):
+        payload = self._drive_payload()
 
-    def test_admin_metrics(self):
+        # Unauthenticated -> 401
+        self.client.force_authenticate(user=None)
+        self.assertEqual(
+            self.client.post("/api/v1/college/drives/", payload, format="json").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+        # Student -> 403
+        self.client.force_authenticate(user=self.student_a)
+        self.assertEqual(
+            self.client.post("/api/v1/college/drives/", payload, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Mentor -> 403
+        self.client.force_authenticate(user=self.mentor)
+        self.assertEqual(
+            self.client.post("/api/v1/college/drives/", payload, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # TPO -> 201
+        self.client.force_authenticate(user=self.tpo_a)
+        res_tpo = self.client.post("/api/v1/college/drives/", payload, format="json")
+        self.assertEqual(res_tpo.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_tpo.json()["data"]["college_id"], self.college_a.id)
+
+        # Admin -> 201 (global drive)
+        self.client.force_authenticate(user=self.admin)
+        res_admin = self.client.post(
+            "/api/v1/college/drives/",
+            {**payload, "company_name": "Global Corp", "is_global": True},
+            format="json",
+        )
+        self.assertEqual(res_admin.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(res_admin.json()["data"]["is_global"])
+
+    def test_admin_metrics_authorization(self):
+        # Unauthenticated -> 401
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get("/api/v1/admin/metrics/").status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Student -> 403
+        self.client.force_authenticate(user=self.student_a)
+        self.assertEqual(self.client.get("/api/v1/admin/metrics/").status_code, status.HTTP_403_FORBIDDEN)
+
+        # Mentor -> 403
+        self.client.force_authenticate(user=self.mentor)
+        self.assertEqual(self.client.get("/api/v1/admin/metrics/").status_code, status.HTTP_403_FORBIDDEN)
+
+        # TPO -> 403
+        self.client.force_authenticate(user=self.tpo_a)
+        self.assertEqual(self.client.get("/api/v1/admin/metrics/").status_code, status.HTTP_403_FORBIDDEN)
+
+        # Admin -> 200
+        self.client.force_authenticate(user=self.admin)
         res = self.client.get("/api/v1/admin/metrics/")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         data = res.json()["data"]
         self.assertGreaterEqual(data["total_users"], 1)
         self.assertGreaterEqual(data["total_students"], 1)
+
+    def test_college_scoping_and_cross_college_isolation(self):
+        # TPO A creates a College A drive
+        self.client.force_authenticate(user=self.tpo_a)
+        res_create = self.client.post("/api/v1/college/drives/", self._drive_payload("CollegeA Systems"), format="json")
+        self.assertEqual(res_create.status_code, status.HTTP_201_CREATED)
+        drive_a_id = res_create.json()["data"]["id"]
+
+        # TPO A cannot create a drive targeting College B -> 403
+        res_cross_post = self.client.post(
+            "/api/v1/college/drives/",
+            {**self._drive_payload("Spoofed"), "college": self.college_b.id},
+            format="json",
+        )
+        self.assertEqual(res_cross_post.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Student A sees Drive A and can apply -> 201
+        self.client.force_authenticate(user=self.student_a)
+        drives_a = self.client.get("/api/v1/college/drives/").json()["data"]
+        self.assertTrue(any(d["id"] == drive_a_id for d in drives_a))
+        res_apply_a = self.client.post(f"/api/v1/college/drives/{drive_a_id}/apply/", {"notes": "Ready"}, format="json")
+        self.assertEqual(res_apply_a.status_code, status.HTTP_201_CREATED)
+        app_id = res_apply_a.json()["data"]["id"]
+
+        # Student B cannot see Drive A in list, GET detail -> 404, or apply -> 404
+        self.client.force_authenticate(user=self.student_b)
+        drives_b = self.client.get("/api/v1/college/drives/").json()["data"]
+        self.assertFalse(any(d["id"] == drive_a_id for d in drives_b))
+        self.assertEqual(self.client.get(f"/api/v1/college/drives/{drive_a_id}/").status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(
+            self.client.post(f"/api/v1/college/drives/{drive_a_id}/apply/", {"notes": "Cross"}, format="json").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # TPO B cannot PATCH, DELETE, or update application status for Drive A -> 404
+        self.client.force_authenticate(user=self.tpo_b)
+        self.assertEqual(
+            self.client.patch(f"/api/v1/college/drives/{drive_a_id}/", {"role_title": "Hacked"}, format="json").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/v1/college/drives/{drive_a_id}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.patch(f"/api/v1/college/applications/{app_id}/", {"status": "selected"}, format="json").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # TPO A can PATCH own drive, update application status, and DELETE (204)
+        self.client.force_authenticate(user=self.tpo_a)
+        res_patch = self.client.patch(
+            f"/api/v1/college/drives/{drive_a_id}/",
+            {"status": "active"},
+            format="json",
+        )
+        self.assertEqual(res_patch.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_patch.json()["data"]["status"], "active")
+
+        res_app_status = self.client.patch(
+            f"/api/v1/college/applications/{app_id}/",
+            {"status": "shortlisted"},
+            format="json",
+        )
+        self.assertEqual(res_app_status.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_app_status.json()["data"]["status"], "shortlisted")
+
+        res_del = self.client.delete(f"/api/v1/college/drives/{drive_a_id}/")
+        self.assertEqual(res_del.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(self.client.get(f"/api/v1/college/drives/{drive_a_id}/").status_code, status.HTTP_404_NOT_FOUND)
+
+        # Global open drive is visible across colleges
+        self.client.force_authenticate(user=self.admin)
+        global_res = self.client.post(
+            "/api/v1/college/drives/",
+            {**self._drive_payload("Global Open Drive"), "is_global": True},
+            format="json",
+        )
+        global_id = global_res.json()["data"]["id"]
+        self.client.force_authenticate(user=self.student_b)
+        self.assertEqual(self.client.get(f"/api/v1/college/drives/{global_id}/").status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.client.post(f"/api/v1/college/drives/{global_id}/apply/", {"notes": "Global"}, format="json").status_code,
+            status.HTTP_201_CREATED,
+        )

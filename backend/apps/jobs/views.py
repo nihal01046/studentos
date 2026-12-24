@@ -42,7 +42,7 @@ class VerifiedJobListView(APIView):
     )
     def get(self, request):
         profile = _get_student_profile(request.user)
-        queryset = VerifiedJob.objects.filter(is_active=True, deleted_at__isnull=True).select_related("role")
+        queryset = VerifiedJob.objects.filter(is_active=True, deleted_at__isnull=True, is_demo=False).select_related("role")
 
         q = request.query_params.get("q")
         if q:
@@ -90,6 +90,7 @@ class VerifiedJobDetailView(APIView):
             pk=pk,
             is_active=True,
             deleted_at__isnull=True,
+            is_demo=False,
         )
         match_res = compute_job_match(profile, job)
         job.match_detail = match_res
@@ -125,7 +126,7 @@ class JobApplicationListView(APIView):
         serializer.is_valid(raise_exception=True)
 
         job_id = serializer.validated_data["job_id"]
-        job = get_object_or_404(VerifiedJob, pk=job_id, is_active=True, deleted_at__isnull=True)
+        job = get_object_or_404(VerifiedJob, pk=job_id, is_active=True, deleted_at__isnull=True, is_demo=False)
 
         status_val = serializer.validated_data.get("status", "saved")
         applied_date = timezone.now().date() if status_val == "applied" else serializer.validated_data.get("applied_date")

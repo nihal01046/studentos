@@ -40,7 +40,7 @@ class InterviewTests(TestCase):
         )
         self.profile_b = self.user_b.profile
 
-        # Role & DSA Problem
+        # Role & DSA Problem with executable test cases
         self.role = JobRole.objects.create(slug="backend-developer", title="Backend Developer", family="backend")
         self.problem = DSAPracticeProblem.objects.create(
             title="Continuous Window Unique Metric Count",
@@ -48,6 +48,10 @@ class InterviewTests(TestCase):
             difficulty="medium",
             topic="Sliding Window",
             description="Find length of longest unique substring.",
+            test_cases=[
+                {"entrypoint": "longest_unique_window", "args": ["abcabcbb"], "expected": 3},
+                {"entrypoint": "longest_unique_window", "args": ["bbbbb"], "expected": 1},
+            ],
         )
 
     def test_interview_session_and_message_flow(self):
@@ -82,23 +86,119 @@ class InterviewTests(TestCase):
         self.assertGreaterEqual(eval_data["overall_score"], 60)
         self.assertIn("technical_depth", eval_data["rubric_breakdown"])
 
-    def test_dsa_submission(self):
-        """User can list problems and submit solution code."""
+    def test_dsa_submission_honesty_and_sandbox_cases(self):
+        """
+        Verify DSA judge: empty submission -> 400; unavailable sandbox -> 503 (never fake passed=True);
+        and isolated sandbox runner evaluates correct, incorrect, syntax error, runtime error, and timeout cleanly.
+        """
+        import subprocess
+        from unittest.mock import patch
+        from apps.interviews.judge import build_python_harness, evaluate_dsa_submission
+
         self.client.force_authenticate(user=self.user_a)
 
         res_list = self.client.get("/api/v1/dsa/problems/")
         self.assertEqual(res_list.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(res_list.json()["data"]), 1)
 
-        # Submit code
-        sub_payload = {
-            "problem_id": str(self.problem.id),
-            "code": "def longest_unique_window(s):\n    seen = set()\n    return len(s)",
-            "language": "python",
-        }
-        res_sub = self.client.post("/api/v1/dsa/submissions/", sub_payload, format="json")
-        self.assertEqual(res_sub.status_code, status.HTTP_201_CREATED)
-        self.assertTrue(res_sub.json()["data"]["passed"])
+        # 1. Empty submission -> 400 VALIDATION_ERROR
+        res_empty = self.client.post(
+            "/api/v1/dsa/submissions/",
+            {"problem_id": str(self.problem.id), "code": "   ", "language": "python"},
+            format="json",
+        )
+        self.assertEqual(res_empty.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Default environment without Docker sandbox -> 503 SERVICE_UNAVAILABLE (never fakes passed=True)
+        with patch("apps.interviews.judge.is_docker_sandbox_available", return_value=False):
+            res_unavail = self.client.post(
+                "/api/v1/dsa/submissions/",
+                {"problem_id": str(self.problem.id), "code": "def longest_unique_window(s): return 3", "language": "python"},
+                format="json",
+            )
+            self.assertEqual(res_unavail.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(DSASubmission.objects.filter(profile=self.profile_a).count(), 0)
+
+        # Helper runner using Python subprocess solely inside unit tests to verify the generated harness JSON contract
+        import sys
+
+        def isolated_harness_runner(harness_script, timeout_seconds):
+            return subprocess.run(
+                [sys.executable, "-I", "-"],
+                input=harness_script,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+            )
+
+        # 3. Correct solution
+        correct_code = (
+            "def longest_unique_window(s):\n"
+            "    seen = {}\n"
+            "    left = best = 0\n"
+            "    for right, ch in enumerate(s):\n"
+            "        if ch in seen and seen[ch] >= left:\n"
+            "            left = seen[ch] + 1\n"
+            "        seen[ch] = right\n"
+            "        best = max(best, right - left + 1)\n"
+            "    return best\n"
+        )
+        ok_res = evaluate_dsa_submission(self.problem, correct_code, runner=isolated_harness_runner)
+        self.assertEqual(ok_res["status"], "passed")
+        self.assertTrue(ok_res["passed"])
+        self.assertGreaterEqual(ok_res["runtime_ms"], 1)
+
+        # 4. Incorrect solution
+        wrong_res = evaluate_dsa_submission(
+            self.problem,
+            "def longest_unique_window(s):\n    return 0\n",
+            runner=isolated_harness_runner,
+        )
+        self.assertEqual(wrong_res["status"], "failed")
+        self.assertFalse(wrong_res["passed"])
+
+        # 5. Syntax/compile error
+        syntax_res = evaluate_dsa_submission(
+            self.problem,
+            "def longest_unique_window(s):\n    return (\n",
+            runner=isolated_harness_runner,
+        )
+        self.assertEqual(syntax_res["status"], "syntax_error")
+        self.assertFalse(syntax_res["passed"])
+        self.assertIn("SyntaxError", syntax_res["stderr"])
+
+        # 6. Runtime error
+        rt_res = evaluate_dsa_submission(
+            self.problem,
+            "def longest_unique_window(s):\n    return 1 // 0\n",
+            runner=isolated_harness_runner,
+        )
+        self.assertEqual(rt_res["status"], "runtime_error")
+        self.assertFalse(rt_res["passed"])
+        self.assertIn("ZeroDivisionError", rt_res["stderr"])
+
+        # 7. Timeout handling
+        def timeout_runner(harness_script, timeout_seconds):
+            raise subprocess.TimeoutExpired(cmd=["sandbox"], timeout=timeout_seconds)
+
+        to_res = evaluate_dsa_submission(
+            self.problem,
+            "def longest_unique_window(s):\n    while True: pass\n",
+            runner=timeout_runner,
+            timeout_seconds=1,
+        )
+        self.assertEqual(to_res["status"], "timeout")
+        self.assertFalse(to_res["passed"])
+        self.assertIn("Time Limit Exceeded", to_res["stderr"])
+
+    def test_mentor_without_goal_does_not_invent_backend_role(self):
+        self.client.force_authenticate(user=self.user_a)
+        res = self.client.post("/api/v1/mentor/chat/", {"message": "Am I ready for placement?"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        data = res.json()["data"]
+        self.assertEqual(data["mode"], "deterministic")
+        self.assertIn("Not selected yet", str(data["citations"]))
+        self.assertNotIn("Backend Developer", data["advice"])
 
     def test_mentor_chat_with_grounded_citations(self):
         """AI Mentor response includes citations citing student's actual role and readiness numbers."""

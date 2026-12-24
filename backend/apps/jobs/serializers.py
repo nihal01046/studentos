@@ -21,6 +21,7 @@ class VerifiedJobListSerializer(serializers.ModelSerializer):
             "salary_max",
             "currency",
             "source_verified",
+            "is_demo",
             "match_score",
             "created_at",
         ]
@@ -46,6 +47,7 @@ class VerifiedJobDetailSerializer(serializers.ModelSerializer):
             "salary_max",
             "currency",
             "source_verified",
+            "is_demo",
             "source_url",
             "description",
             "skills_required",

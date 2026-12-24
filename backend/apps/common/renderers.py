@@ -22,6 +22,9 @@ class EnvelopedJSONRenderer(renderers.JSONRenderer):
         if "Spectacular" in view_name or "Schema" in view_name:
             return super().render(data, accepted_media_type, renderer_context)
 
+        if response is not None and response.status_code == 204:
+            return b""
+
         if response is not None and response.status_code >= 400:
             # Error responses are formatted by custom_exception_handler
             if isinstance(data, dict) and "success" in data:

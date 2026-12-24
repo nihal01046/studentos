@@ -112,6 +112,15 @@ class DSAPracticeProblem(TimeStampedModel):
 
 
 class DSASubmission(TimeStampedModel):
+    STATUS_CHOICES = [
+        ("passed", "Passed"),
+        ("failed", "Failed"),
+        ("syntax_error", "Syntax / Compile Error"),
+        ("runtime_error", "Runtime Error"),
+        ("timeout", "Timeout"),
+        ("unavailable", "Judge Unavailable"),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     profile = models.ForeignKey(
         StudentProfile,
@@ -127,8 +136,12 @@ class DSASubmission(TimeStampedModel):
     )
     code = models.TextField()
     language = models.CharField(max_length=30, default="python")
-    passed = models.BooleanField(default=True)
-    runtime_ms = models.PositiveIntegerField(default=45)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="unavailable", db_index=True)
+    passed = models.BooleanField(null=True, blank=True, default=None)
+    runtime_ms = models.PositiveIntegerField(null=True, blank=True, default=None)
+    stdout = models.TextField(blank=True, default="")
+    stderr = models.TextField(blank=True, default="")
+    test_results = models.JSONField(default=list, blank=True)
 
     class Meta:
         db_table = "interviews_dsa_submissions"
@@ -138,7 +151,7 @@ class DSASubmission(TimeStampedModel):
         ]
 
     def __str__(self):
-        return f"{self.profile} -> {self.problem.title} (Passed={self.passed})"
+        return f"{self.profile} -> {self.problem.title} ({self.status})"
 
 
 class MentorConversation(TimeStampedModel):

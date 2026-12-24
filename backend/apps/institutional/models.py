@@ -19,6 +19,11 @@ class CollegePlacementDrive(models.Model):
         null=True,
         blank=True,
     )
+    is_global = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Explicitly open across all colleges (admin-managed)",
+    )
     company_name = models.CharField(max_length=200)
     role_title = models.CharField(max_length=200)
     drive_date = models.DateField(db_index=True)
@@ -46,6 +51,7 @@ class CollegePlacementDrive(models.Model):
         ordering = ["drive_date", "company_name"]
         indexes = [
             models.Index(fields=["college", "status"]),
+            models.Index(fields=["is_global", "status"], name="idx_drive_global_status"),
             models.Index(fields=["drive_date"]),
         ]
 

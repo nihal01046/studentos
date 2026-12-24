@@ -124,3 +124,39 @@ class AnalyticsAPITests(TestCase):
         data = res.json()["data"]
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]["minutes_studied"], 30)
+
+    def test_log_activity_validation_unauth_and_duplicate_day(self):
+        today = datetime.date.today().isoformat()
+
+        # 1. Invalid negative minutes -> 400
+        res_bad = self.client.post(
+            "/api/v1/analytics/log-activity/",
+            {"date": today, "minutes_studied": -10},
+            format="json",
+        )
+        self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Duplicate same-day activity logs accumulate cleanly on single rollup record
+        res1 = self.client.post(
+            "/api/v1/analytics/log-activity/",
+            {"date": today, "minutes_studied": 30, "tasks_completed": 1},
+            format="json",
+        )
+        self.assertEqual(res1.status_code, status.HTTP_200_OK)
+        res2 = self.client.post(
+            "/api/v1/analytics/log-activity/",
+            {"date": today, "minutes_studied": 45, "tasks_completed": 2},
+            format="json",
+        )
+        self.assertEqual(res2.status_code, status.HTTP_200_OK)
+        rollup = res2.json()["data"]["rollup"]
+        self.assertEqual(rollup["minutes_studied"], 75)
+        self.assertEqual(rollup["tasks_completed"], 3)
+        self.assertEqual(DailyRollup.objects.filter(student=self.profile).count(), 1)
+
+        # 3. Unauthenticated request -> 401
+        self.client.force_authenticate(user=None)
+        self.assertEqual(
+            self.client.post("/api/v1/analytics/log-activity/", {"minutes_studied": 20}, format="json").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )

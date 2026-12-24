@@ -29,15 +29,14 @@ class OnboardingTests(TestCase):
         self.assertFalse(data["is_completed"])
         self.assertEqual(len(data["steps"]), 15)
 
-        # Check Step 13 is deferred with correct note
+        # Step 13 & Step 15 now reflect live implemented modules cleanly (not deferred)
         step_13 = next(s for s in data["steps"] if s["number"] == 13)
-        self.assertTrue(step_13["deferred"])
-        self.assertEqual(step_13["deferred_note"], "Arrives in Phase 5: Résumé")
+        self.assertFalse(step_13["deferred"])
+        self.assertNotIn("Arrives in Phase", step_13["deferred_note"] or "")
 
-        # Check Step 15 is deferred with correct note
         step_15 = next(s for s in data["steps"] if s["number"] == 15)
-        self.assertTrue(step_15["deferred"])
-        self.assertEqual(step_15["deferred_note"], "Arrives in Phase 3: Roadmap")
+        self.assertFalse(step_15["deferred"])
+        self.assertNotIn("Arrives in Phase", step_15["deferred_note"] or "")
 
     def test_onboarding_refuses_completion_when_required_steps_missing(self):
         """
@@ -139,3 +138,15 @@ class OnboardingTests(TestCase):
         self.profile.refresh_from_db()
         self.assertTrue(self.profile.onboarding_completed)
         self.assertIsNotNone(self.profile.onboarding_completed_at)
+
+        # Verify Step 3 persisted StudentSkill and Step 5 persisted CareerGoal in DB
+        from apps.careers.models import CareerGoal, StudentSkill
+
+        student_skill = StudentSkill.objects.filter(profile=self.profile, deleted_at__isnull=True).first()
+        self.assertIsNotNone(student_skill)
+        self.assertEqual(student_skill.skill.name, "Python")
+        self.assertEqual(student_skill.level, 70)
+
+        goal = CareerGoal.objects.filter(profile=self.profile, is_primary=True).first()
+        self.assertIsNotNone(goal)
+        self.assertEqual(goal.role.title, "Backend Developer")

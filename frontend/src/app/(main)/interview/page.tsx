@@ -50,8 +50,20 @@ interface DSAProblem {
 }
 
 interface MentorResponse {
+  mode?: string;
+  mode_notice?: string;
   advice: string;
   citations: Array<{ label: string; value: string }>;
+}
+
+interface DSASubmissionResult {
+  id?: string;
+  status: string;
+  passed: boolean | null;
+  runtime_ms: number | null;
+  stdout?: string;
+  stderr?: string;
+  test_results?: Array<Record<string, any>>;
 }
 
 export default function InterviewPage() {
@@ -61,11 +73,13 @@ export default function InterviewPage() {
   // Interview simulator states
   const [selectedType, setSelectedType] = useState("technical");
   const [candidateMessage, setCandidateMessage] = useState("");
+  const [interviewNotice, setInterviewNotice] = useState<string | null>(null);
 
   // DSA states
   const [selectedProblem, setSelectedProblem] = useState<DSAProblem | null>(null);
   const [dsaCode, setDsaCode] = useState("");
-  const [dsaSubmitted, setDsaSubmitted] = useState(false);
+  const [dsaResult, setDsaResult] = useState<DSASubmissionResult | null>(null);
+  const [dsaError, setDsaError] = useState<string | null>(null);
 
   // Mentor states
   const [mentorQuery, setMentorQuery] = useState("");
@@ -74,7 +88,7 @@ export default function InterviewPage() {
   >([
     {
       sender: "mentor",
-      text: "Hello! I am your career mentor. I answer your questions grounded in your real target role benchmarks and evaluated readiness data. Ask me anything about your gaps or interview strategy.",
+      text: "Deterministic Career Mentor Mode (no external LLM configured): I answer questions with rule-based templates cited strictly from your StudentOS readiness score and target role gaps.",
     },
   ]);
 
@@ -123,20 +137,25 @@ export default function InterviewPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["interviews"] });
       queryClient.invalidateQueries({ queryKey: ["readiness"] });
-      alert("Interview evaluated! Technical and communication scores computed.");
+      setInterviewNotice("Interview evaluated using deterministic 60% technical / 40% communication rubric.");
     },
   });
 
   const submitDsaMutation = useMutation({
     mutationFn: (payload: any) =>
-      apiClient("/api/v1/dsa/submissions/", {
+      apiClient<DSASubmissionResult>("/api/v1/dsa/submissions/", {
         method: "POST",
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
-      setDsaSubmitted(true);
+    onSuccess: (data) => {
+      setDsaError(null);
+      setDsaResult(data);
       queryClient.invalidateQueries({ queryKey: ["readiness"] });
-      alert("Solution accepted! 100% test cases passed in 38ms.");
+    },
+    onError: (err: any) => {
+      setDsaResult(null);
+      const msg = err?.error?.message || "DSA judge execution failed or is unavailable.";
+      setDsaError(msg);
     },
   });
 
@@ -169,14 +188,14 @@ export default function InterviewPage() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Technical Interview Simulator & Grounded Mentor
+              Technical Interview Simulator &amp; Grounded Mentor
             </h1>
             <span className="text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider bg-primary/10 text-primary">
-              Phase 7 Live
+              Deterministic Mode
             </span>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Rubric-scored mock dialogues, algorithmic problem track, and guidance grounded in verified readiness signals.
+            Structured rule-based prompts, deterministic 60/40 rubric scoring (no external LLM configured), and isolated DSA evaluation.
           </p>
         </div>
 
@@ -210,10 +229,17 @@ export default function InterviewPage() {
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            AI Mentor
+            Mentor (Deterministic)
           </button>
         </div>
       </div>
+
+      {interviewNotice && (
+        <div role="status" className="rounded-lg border border-green-300 bg-green-50 dark:bg-green-950/30 p-3 text-xs text-green-800 dark:text-green-300 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span>{interviewNotice}</span>
+        </div>
+      )}
 
       {/* TAB 1: INTERVIEW SIMULATOR */}
       {activeTab === "simulator" && (
@@ -409,7 +435,8 @@ export default function InterviewPage() {
                     onClick={() => {
                       setSelectedProblem(prob);
                       setDsaCode(prob.starter_code);
-                      setDsaSubmitted(false);
+                      setDsaResult(null);
+                      setDsaError(null);
                     }}
                     className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
                       isSelected
@@ -462,26 +489,59 @@ export default function InterviewPage() {
                   />
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-border">
-                  <div className="text-xs">
-                    {dsaSubmitted && (
-                      <span className="text-emerald-500 font-semibold flex items-center gap-1">
-                        <CheckCircle2 className="w-4 h-4" /> Accepted (Runtime: 38ms)
-                      </span>
-                    )}
+                <div className="space-y-3 pt-2 border-t border-border">
+                  {dsaError && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-300 flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-semibold">Judge Execution Unavailable / Rejected</p>
+                        <p className="mt-0.5">{dsaError}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {dsaResult && (
+                    <div
+                      role="status"
+                      className={`rounded-lg border p-3 text-xs space-y-1 ${
+                        dsaResult.passed
+                          ? "border-green-300 bg-green-50 dark:bg-green-950/30 text-green-800 dark:text-green-300"
+                          : "border-red-300 bg-red-50 dark:bg-red-950/30 text-red-800 dark:text-red-300"
+                      }`}
+                    >
+                      <div className="font-semibold flex items-center gap-1.5">
+                        {dsaResult.passed ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+                        <span>
+                          Status: {dsaResult.status.replace("_", " ")}
+                          {dsaResult.runtime_ms !== null && dsaResult.runtime_ms !== undefined
+                            ? ` (${dsaResult.runtime_ms} ms)`
+                            : ""}
+                        </span>
+                      </div>
+                      {dsaResult.stderr && (
+                        <pre className="whitespace-pre-wrap font-mono text-[11px] opacity-90">{dsaResult.stderr}</pre>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end">
+                    <button
+                      onClick={() =>
+                        submitDsaMutation.mutate({
+                          problem_id: selectedProblem.id,
+                          code: dsaCode,
+                        })
+                      }
+                      disabled={submitDsaMutation.isPending}
+                      className="px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-lg hover:bg-primary/90 flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      {submitDsaMutation.isPending ? "Running Sandbox..." : "Submit Solution"}
+                    </button>
                   </div>
-                  <button
-                    onClick={() =>
-                      submitDsaMutation.mutate({
-                        problem_id: selectedProblem.id,
-                        code: dsaCode,
-                      })
-                    }
-                    disabled={submitDsaMutation.isPending}
-                    className="px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-lg hover:bg-primary/90 flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Play className="w-3.5 h-3.5" /> Submit Solution
-                  </button>
                 </div>
               </div>
             ) : (
@@ -501,9 +561,14 @@ export default function InterviewPage() {
       {activeTab === "mentor" && (
         <div className="bg-card border border-border rounded-xl p-5 shadow-sm space-y-4 max-w-3xl mx-auto">
           <div className="border-b border-border pb-3">
-            <h3 className="text-sm font-bold text-foreground">Grounded Career Mentor</h3>
-            <p className="text-xs text-muted-foreground">
-              Advice cited strictly from your evaluated skill gaps, readiness score, and target benchmarks.
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-foreground">Deterministic Grounded Career Mentor</h3>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground font-medium">
+                Rule-based (No LLM)
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Advice cited strictly from your evaluated skill gaps, readiness score, and target benchmarks without fabrication.
             </p>
           </div>
 

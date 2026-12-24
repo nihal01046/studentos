@@ -94,42 +94,56 @@ def generate_grounded_mentor_advice(profile: StudentProfile, query: str) -> dict
     role, gaps = get_gap_analysis_for_profile(profile)
     readiness = get_readiness_for_profile(profile)
 
-    target_title = role.title if role else "Backend Developer"
+    target_title = role.title if role else "Not selected yet"
     match_score = gaps.get("match_score", 0.0)
     readiness_score = readiness.get("score", 50)
     confidence = readiness.get("confidence", "low")
 
     top_actions = gaps.get("top_actions", [])
-    primary_gap_name = top_actions[0]["skill_name"] if top_actions else "core frameworks"
+    primary_gap_name = top_actions[0]["skill_name"] if top_actions else None
 
     query_lower = query.lower()
 
-    if "ready" in query_lower or "placement" in query_lower or "score" in query_lower:
+    if not role:
+        advice = (
+            f"Deterministic Guidance Mode: You have not selected a target career role yet. "
+            f"Your current Job Readiness Score is {readiness_score}/100 ({confidence} confidence). "
+            f"Choose a target role in Skills & Gaps so StudentOS can compute your role-match gaps and prioritized actions."
+        )
+    elif "ready" in query_lower or "placement" in query_lower or "score" in query_lower:
+        gap_clause = (
+            f"To raise your readiness, prioritize closing your top gap in {primary_gap_name}."
+            if primary_gap_name
+            else "All tracked requirements for your target role are currently met."
+        )
         advice = (
             f"Your current Job Readiness Score is computed at {readiness_score}/100 with {confidence} confidence. "
             f"Your role match for {target_title} currently stands at {match_score}%. "
-            f"To accelerate placement readiness, prioritize closing your gap in {primary_gap_name}."
+            f"{gap_clause}"
         )
     elif "gap" in query_lower or "skill" in query_lower or "learn" in query_lower:
+        next_step = top_actions[0]["reason"] if top_actions else "add your verified skills in Skills & Gaps"
         advice = (
             f"Based on your target role of {target_title}, you currently have {gaps['summary']['actionable_gaps']} actionable skill gaps. "
-            f"Your highest priority action is: {top_actions[0]['reason'] if top_actions else 'add your core skills'}."
+            f"Your highest priority action is: {next_step}."
         )
     else:
         advice = (
-            f"Hello! I am your career mentor. Looking at your profile for {target_title}, "
-            f"your overall role match is {match_score}% and readiness score is {readiness_score}/100. "
-            f"Focus on your personalized roadmap daily to close remaining critical gaps."
+            f"Deterministic Guidance Mode: Looking at your profile for {target_title}, "
+            f"your overall role match is {match_score}% and readiness score is {readiness_score}/100 ({confidence} confidence). "
+            f"Focus on your computed roadmap tasks to close remaining priority gaps."
         )
 
     citations = [
         {"label": "Target Career Goal", "value": target_title},
-        {"label": "Role Match Percentage", "value": f"{match_score}%"},
+        {"label": "Role Match Percentage", "value": f"{match_score}%" if role else "Not computed (no goal set)"},
         {"label": "Readiness Score", "value": f"{readiness_score}/100 ({confidence} confidence)"},
-        {"label": "Top Priority Skill Gap", "value": primary_gap_name},
+        {"label": "Top Priority Skill Gap", "value": primary_gap_name or "None identified"},
     ]
 
     return {
+        "mode": "deterministic",
+        "mode_notice": "Rule-based deterministic guidance grounded in your StudentOS records (no external LLM configured).",
         "advice": advice,
         "citations": citations,
     }

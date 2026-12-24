@@ -25,6 +25,8 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/badge";
+import { apiClient } from "@/lib/api";
+import { useAuth } from "@/lib/session";
 
 interface QuartileInfo {
   count: number;
@@ -45,9 +47,10 @@ interface CohortDistribution {
 }
 
 interface SkillGapItem {
-  skill_id: string;
   skill_name: string;
+  students_affected_count?: number;
   affected_students_count: number;
+  prevalence_percentage?: number;
   percentage: number;
 }
 
@@ -59,7 +62,7 @@ interface CohortAnalytics {
 
 interface PlacementDrive {
   id: string;
-  college_name: string;
+  college_name?: string;
   company_name: string;
   role_title: string;
   drive_date: string;
@@ -68,7 +71,7 @@ interface PlacementDrive {
   package_lpa: number | null;
   status: string;
   description: string;
-  applicants_count: number;
+  applications_count: number;
   created_at: string;
 }
 
@@ -84,13 +87,25 @@ interface AdminMetrics {
   total_drive_applications: number;
 }
 
+function getCollegeError(err: any, fallback: string): string {
+  if (err?.error?.message) return err.error.message;
+  if (err?.message) return err.message;
+  return fallback;
+}
+
 export default function CollegeTPOPage() {
+  const { user } = useAuth();
+  const canManageDrives = user?.role === "tpo" || user?.role === "admin";
+  const canViewAdminMetrics = user?.role === "admin";
+
   const [activeTab, setActiveTab] = useState<"cohort" | "drives" | "admin">("cohort");
   const [cohortData, setCohortData] = useState<CohortAnalytics | null>(null);
   const [drives, setDrives] = useState<PlacementDrive[]>([]);
   const [adminMetrics, setAdminMetrics] = useState<AdminMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   // Drive Application Modal State
   const [applyingDriveId, setApplyingDriveId] = useState<string | null>(null);
@@ -110,47 +125,58 @@ export default function CollegeTPOPage() {
   const [creatingDrive, setCreatingDrive] = useState(false);
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    void fetchData();
+  }, [canViewAdminMetrics]);
+
+  useEffect(() => {
+    if (!applyingDriveId && !showNewDriveModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setApplyingDriveId(null);
+        setShowNewDriveModal(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [applyingDriveId, showNewDriveModal]);
 
   const fetchData = async () => {
     setLoading(true);
     setError(null);
-    try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
 
-      const [cohortRes, drivesRes, adminRes] = await Promise.all([
-        fetch("/api/v1/college/cohort/", { headers }),
-        fetch("/api/v1/college/drives/", { headers }),
-        fetch("/api/v1/admin/metrics/", { headers }),
-      ]);
+    const requests: [
+      Promise<CohortAnalytics>,
+      Promise<PlacementDrive[]>,
+      Promise<AdminMetrics | null>,
+    ] = [
+      apiClient<CohortAnalytics>("/api/v1/college/cohort/"),
+      apiClient<PlacementDrive[]>("/api/v1/college/drives/"),
+      canViewAdminMetrics
+        ? apiClient<AdminMetrics>("/api/v1/admin/metrics/")
+        : Promise.resolve(null),
+    ];
 
-      if (cohortRes.ok) {
-        const cJson = await cohortRes.json();
-        setCohortData(cJson.data || cJson);
-      }
+    const [cohortRes, drivesRes, adminRes] = await Promise.allSettled(requests);
 
-      if (drivesRes.ok) {
-        const dJson = await drivesRes.json();
-        const dList = dJson.data || dJson;
-        setDrives(Array.isArray(dList) ? dList : []);
-      }
-
-      if (adminRes.ok) {
-        const aJson = await adminRes.json();
-        setAdminMetrics(aJson.data || aJson);
-      }
-    } catch (err: any) {
-      setError(err?.message || "Failed to load institutional data");
-    } finally {
-      setLoading(false);
+    if (cohortRes.status === "fulfilled") {
+      setCohortData(cohortRes.value);
+    } else {
+      setError(getCollegeError(cohortRes.reason, "Failed to load cohort analytics."));
     }
+
+    if (drivesRes.status === "fulfilled") {
+      setDrives(Array.isArray(drivesRes.value) ? drivesRes.value : []);
+    } else if (!error) {
+      setError(getCollegeError(drivesRes.reason, "Failed to load placement drives."));
+    }
+
+    if (adminRes.status === "fulfilled") {
+      setAdminMetrics(adminRes.value);
+    } else {
+      setAdminMetrics(null);
+    }
+
+    setLoading(false);
   };
 
   const handleApplyDrive = async (e: React.FormEvent) => {
@@ -158,31 +184,22 @@ export default function CollegeTPOPage() {
     if (!applyingDriveId) return;
 
     setApplySubmitting(true);
+    setActionError(null);
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
-      const res = await fetch(`/api/v1/college/drives/${applyingDriveId}/apply/`, {
+      await apiClient(`/api/v1/college/drives/${applyingDriveId}/apply/`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
         body: JSON.stringify({ notes: applyNotes }),
       });
-
-      if (!res.ok) {
-        const errJson = await res.json();
-        throw new Error(errJson.detail || "Failed to submit application");
-      }
 
       setApplySuccessMsg("Successfully submitted your application for this campus drive!");
       setTimeout(() => {
         setApplyingDriveId(null);
         setApplyNotes("");
         setApplySuccessMsg(null);
-        fetchData();
-      }, 1500);
+        void fetchData();
+      }, 900);
     } catch (err: any) {
-      alert(err.message || "Failed to apply");
+      setActionError(getCollegeError(err, "Failed to apply for placement drive."));
     } finally {
       setApplySubmitting(false);
     }
@@ -191,19 +208,16 @@ export default function CollegeTPOPage() {
   const handleCreateDrive = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreatingDrive(true);
+    setActionError(null);
+    setActionSuccess(null);
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
       const eligibleList = newCourses
         .split(",")
         .map((c) => c.trim())
         .filter(Boolean);
 
-      const res = await fetch("/api/v1/college/drives/", {
+      await apiClient("/api/v1/college/drives/", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
         body: JSON.stringify({
           company_name: newCompany,
           role_title: newRole,
@@ -216,20 +230,16 @@ export default function CollegeTPOPage() {
         }),
       });
 
-      if (!res.ok) {
-        const errJson = await res.json();
-        throw new Error(errJson.detail || "Failed to create drive");
-      }
-
       setShowNewDriveModal(false);
       setNewCompany("");
       setNewRole("");
       setNewDate("");
       setNewPackage("");
       setNewDesc("");
-      fetchData();
+      setActionSuccess("Campus placement drive published.");
+      await fetchData();
     } catch (err: any) {
-      alert(err.message || "Failed to create drive");
+      setActionError(getCollegeError(err, "Failed to create drive."));
     } finally {
       setCreatingDrive(false);
     }
@@ -241,26 +251,26 @@ export default function CollegeTPOPage() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50">
-              College & Institutional Hub
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+              College &amp; Institutional Hub
             </h1>
-            <Badge variant="outline" className="border-indigo-500/40 text-indigo-600 dark:text-indigo-400 font-medium">
-              Phase 10
+            <Badge variant="outline" className="font-medium">
+              College Scoped
             </Badge>
           </div>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
+          <p className="text-sm text-muted-foreground mt-1">
             Privacy-preserving cohort readiness, institutional skill gaps, and campus placement drives.
           </p>
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center bg-neutral-100 dark:bg-neutral-800/80 p-1 rounded-xl self-start md:self-auto border border-neutral-200 dark:border-neutral-700/60">
+        <div className="flex items-center bg-muted p-1 rounded-xl self-start md:self-auto border border-border">
           <button
             onClick={() => setActiveTab("cohort")}
             className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
               activeTab === "cohort"
-                ? "bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 shadow-sm"
-                : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200"
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             Cohort Analytics
@@ -269,24 +279,46 @@ export default function CollegeTPOPage() {
             onClick={() => setActiveTab("drives")}
             className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
               activeTab === "drives"
-                ? "bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 shadow-sm"
-                : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200"
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             Placement Drives
           </button>
-          <button
-            onClick={() => setActiveTab("admin")}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-              activeTab === "admin"
-                ? "bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 shadow-sm"
-                : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200"
-            }`}
-          >
-            Platform Admin
-          </button>
+          {canViewAdminMetrics && (
+            <button
+              onClick={() => setActiveTab("admin")}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                activeTab === "admin"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Platform Admin
+            </button>
+          )}
         </div>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/30 p-3.5 text-sm text-red-800 dark:text-red-300 flex items-center gap-2"
+        >
+          <ShieldAlert className="w-4 h-4 flex-shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div
+          role="status"
+          className="rounded-lg border border-green-300 bg-green-50 dark:bg-green-950/30 p-3.5 text-sm text-green-800 dark:text-green-300 flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span>{actionSuccess}</span>
+        </div>
+      )}
 
       {loading ? (
         <div className="p-12 text-center text-neutral-500">
@@ -511,7 +543,7 @@ export default function CollegeTPOPage() {
                     <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
                       {cohortData.top_skill_gaps.map((gap, idx) => (
                         <div
-                          key={gap.skill_id}
+                          key={`${gap.skill_name}-${idx}`}
                           className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-3">
@@ -559,23 +591,28 @@ export default function CollegeTPOPage() {
                     Verified recruitment drives hosted directly on campus.
                   </p>
                 </div>
-                <Button
-                  onClick={() => setShowNewDriveModal(true)}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm flex items-center gap-1.5"
-                >
-                  <PlusCircle className="w-4 h-4" />
-                  Post Campus Drive
-                </Button>
+                {canManageDrives && (
+                  <Button
+                    onClick={() => setShowNewDriveModal(true)}
+                    size="sm"
+                    className="flex items-center gap-1.5"
+                  >
+                    <PlusCircle className="w-4 h-4" />
+                    Post Campus Drive
+                  </Button>
+                )}
               </div>
 
               {drives.length === 0 ? (
-                <Card className="border-neutral-200 dark:border-neutral-800 p-8 text-center">
-                  <Briefcase className="w-8 h-8 mx-auto text-neutral-400 mb-2" />
-                  <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                <Card className="border-border p-8 text-center">
+                  <Briefcase className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
+                  <p className="text-sm font-medium text-foreground">
                     No active campus placement drives scheduled
                   </p>
-                  <p className="text-xs text-neutral-500 mt-1 max-w-sm mx-auto">
-                    TPOs or student placement coordinators can post upcoming drives to notify the entire eligible cohort.
+                  <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                    {canManageDrives
+                      ? "Post an upcoming placement drive for eligible students in your college."
+                      : "Your college Training & Placement Officer (TPO) has not published any drives yet."}
                   </p>
                 </Card>
               ) : (
@@ -634,17 +671,19 @@ export default function CollegeTPOPage() {
                           </div>
                         </div>
 
-                        <div className="mt-5 pt-3 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
-                          <span className="text-xs text-neutral-500">
-                            {d.applicants_count} student{d.applicants_count === 1 ? "" : "s"} applied
+                        <div className="mt-5 pt-3 border-t border-border flex items-center justify-between">
+                          <span className="text-xs text-muted-foreground">
+                            {d.applications_count ?? 0} student{(d.applications_count ?? 0) === 1 ? "" : "s"} applied
                           </span>
                           <Button
                             size="sm"
+                            variant="outline"
                             onClick={() => {
+                              setActionError(null);
                               setApplyingDriveId(d.id);
                               setApplyNotes("");
                             }}
-                            className="text-xs bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900"
+                            className="text-xs"
                           >
                             Apply for Drive
                           </Button>
@@ -698,7 +737,7 @@ export default function CollegeTPOPage() {
                   <Card className="border-neutral-200 dark:border-neutral-800">
                     <CardContent className="p-4">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-neutral-500">Résumés Generated</span>
+                        <span className="text-xs text-neutral-500">Resumes Generated</span>
                         <FileText className="w-4 h-4 text-emerald-500" />
                       </div>
                       <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-50 mt-2">
@@ -785,7 +824,7 @@ export default function CollegeTPOPage() {
               Apply for Campus Drive
             </h3>
             <p className="text-xs text-neutral-500 mt-1">
-              Your verified readiness score and active résumé will be shared with the recruiting team.
+              Your verified readiness score and active resume will be shared with the recruiting team.
             </p>
 
             {applySuccessMsg ? (

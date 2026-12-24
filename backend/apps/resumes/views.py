@@ -26,7 +26,7 @@ class ResumeListCreateView(APIView):
     @extend_schema(
         operation_id="resumes_list",
         responses={200: ResumeSerializer(many=True)},
-        summary="List student's résumés",
+        summary="List student's resumes",
     )
     def get(self, request):
         profile = _get_student_profile(request.user)
@@ -37,7 +37,7 @@ class ResumeListCreateView(APIView):
         operation_id="resumes_create",
         request=ResumeDraftInputSerializer,
         responses={201: ResumeSerializer},
-        summary="Create or draft a résumé and trigger deterministic ATS analysis",
+        summary="Create or draft a resume and trigger deterministic ATS analysis",
     )
     def post(self, request):
         profile = _get_student_profile(request.user)
@@ -46,7 +46,7 @@ class ResumeListCreateView(APIView):
 
         raw_content = serializer.validated_data["raw_content"]
         sections = serializer.validated_data.get("sections", {})
-        title = serializer.validated_data.get("title", "My Professional Résumé")
+        title = serializer.validated_data.get("title", "My Professional Resume")
         is_primary = serializer.validated_data.get("is_primary", True)
 
         # Retrieve target role for keyword matching
@@ -82,15 +82,44 @@ class ResumeDetailView(APIView):
     @extend_schema(
         operation_id="resumes_detail",
         responses={200: ResumeSerializer},
-        summary="Get résumé detail",
+        summary="Get resume detail",
     )
     def get(self, request, pk):
         resume = self.get_object(request.user, pk)
         return Response(ResumeSerializer(resume).data)
 
     @extend_schema(
+        operation_id="resumes_update",
+        request=ResumeDraftInputSerializer,
+        responses={200: ResumeSerializer},
+        summary="Update a resume draft and recompute deterministic ATS analysis",
+    )
+    def patch(self, request, pk):
+        resume = self.get_object(request.user, pk)
+        serializer = ResumeDraftInputSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+
+        if "title" in serializer.validated_data:
+            resume.title = serializer.validated_data["title"]
+        if "raw_content" in serializer.validated_data:
+            resume.raw_content = serializer.validated_data["raw_content"]
+        if "sections" in serializer.validated_data:
+            resume.sections = serializer.validated_data["sections"]
+        if serializer.validated_data.get("is_primary"):
+            Resume.objects.filter(profile=resume.profile, is_primary=True).exclude(pk=resume.pk).update(is_primary=False)
+            resume.is_primary = True
+
+        goal = get_primary_goal(resume.profile)
+        target_role = goal.role if goal else None
+        analysis = analyze_resume_content(resume.raw_content, resume.sections or {}, target_role)
+        resume.ats_score = analysis["ats_score"]
+        resume.ats_feedback = analysis
+        resume.save()
+        return Response(ResumeSerializer(resume).data)
+
+    @extend_schema(
         operation_id="resumes_delete",
-        summary="Soft delete a résumé",
+        summary="Soft delete a resume",
     )
     def delete(self, request, pk):
         resume = self.get_object(request.user, pk)
@@ -103,7 +132,7 @@ class ResumeAnalysisView(APIView):
 
     @extend_schema(
         operation_id="resumes_analysis_get",
-        summary="Get detailed ATS analysis breakdown for a résumé",
+        summary="Get detailed ATS analysis breakdown for a resume",
     )
     def get(self, request, pk):
         profile = _get_student_profile(request.user)

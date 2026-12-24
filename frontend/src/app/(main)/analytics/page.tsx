@@ -19,6 +19,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/badge";
+import { apiClient } from "@/lib/api";
 
 interface StreakData {
   current_streak: number;
@@ -64,10 +65,19 @@ interface DailyRollup {
   readiness_score: number | null;
 }
 
+function getAnalyticsError(err: any, fallback: string): string {
+  if (err?.error?.message) return err.error.message;
+  if (err?.message) return err.message;
+  return fallback;
+}
+
 export default function AnalyticsPage() {
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [activity, setActivity] = useState<DailyRollup[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loggingActivity, setLoggingActivity] = useState(false);
   const [showLogModal, setShowLogModal] = useState(false);
 
@@ -77,27 +87,30 @@ export default function AnalyticsPage() {
   const [dsaInput, setDsaInput] = useState<number>(0);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, []);
+
+  useEffect(() => {
+    if (!showLogModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowLogModal(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showLogModal]);
 
   const fetchData = async () => {
     setLoading(true);
+    setErrorMsg(null);
     try {
-      const [overviewRes, activityRes] = await Promise.all([
-        fetch("/api/v1/analytics/overview/"),
-        fetch("/api/v1/analytics/activity/?days=30"),
+      const [overviewData, activityData] = await Promise.all([
+        apiClient<AnalyticsOverview>("/api/v1/analytics/overview/"),
+        apiClient<DailyRollup[]>("/api/v1/analytics/activity/?days=30"),
       ]);
-
-      if (overviewRes.ok) {
-        const oJson = await overviewRes.json();
-        setOverview(oJson.data);
-      }
-      if (activityRes.ok) {
-        const aJson = await activityRes.json();
-        setActivity(aJson.data);
-      }
-    } catch (err) {
-      console.error("Failed to load analytics", err);
+      setOverview(overviewData);
+      setActivity(Array.isArray(activityData) ? activityData : []);
+    } catch (err: any) {
+      setErrorMsg(getAnalyticsError(err, "Failed to load analytics data."));
     } finally {
       setLoading(false);
     }
@@ -105,23 +118,32 @@ export default function AnalyticsPage() {
 
   const handleLogActivity = async (e: React.FormEvent) => {
     e.preventDefault();
+    const mins = Number(minutesInput);
+    const tasks = Number(tasksInput);
+    const dsa = Number(dsaInput);
+
+    if (!Number.isFinite(mins) || mins < 0 || !Number.isFinite(tasks) || tasks < 0 || !Number.isFinite(dsa) || dsa < 0) {
+      setLogError("Study minutes, tasks completed, and DSA problems must be non-negative numbers.");
+      return;
+    }
+
     setLoggingActivity(true);
+    setLogError(null);
+    setStatusMsg(null);
     try {
-      const res = await fetch("/api/v1/analytics/log-activity/", {
+      await apiClient("/api/v1/analytics/log-activity/", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          minutes_studied: Number(minutesInput) || 0,
-          tasks_completed: Number(tasksInput) || 0,
-          dsa_solved: Number(dsaInput) || 0,
+          minutes_studied: mins,
+          tasks_completed: tasks,
+          dsa_solved: dsa,
         }),
       });
-      if (res.ok) {
-        setShowLogModal(false);
-        fetchData();
-      }
-    } catch (err) {
-      console.error("Failed to log activity", err);
+      setShowLogModal(false);
+      setStatusMsg(`Logged ${mins} minutes, ${tasks} task(s), and ${dsa} DSA problem(s).`);
+      await fetchData();
+    } catch (err: any) {
+      setLogError(getAnalyticsError(err, "Failed to record study session."));
     } finally {
       setLoggingActivity(false);
     }
@@ -129,8 +151,9 @@ export default function AnalyticsPage() {
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <RefreshCw className="h-8 w-8 animate-spin text-blue-600" />
+      <div className="flex h-64 items-center justify-center" role="status" aria-live="polite">
+        <RefreshCw className="h-8 w-8 animate-spin text-primary" />
+        <span className="ml-2 text-sm text-muted-foreground">Loading analytics...</span>
       </div>
     );
   }
@@ -142,24 +165,49 @@ export default function AnalyticsPage() {
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">Analytics & Execution Velocity</h1>
-            <Badge variant="outline" className="border-blue-500/30 text-blue-600 bg-blue-50/50">
-              Phase 9 Complete
-            </Badge>
+            <h1 className="text-2xl font-bold tracking-tight">Analytics &amp; Execution Velocity</h1>
+            <Badge variant="outline">Computed Rollups</Badge>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
             Deterministic progress rollups, streak tracking, velocity metrics, and placement readiness pacing.
           </p>
         </div>
 
-        <Button onClick={() => setShowLogModal(true)} size="sm" className="gap-1.5 self-start sm:self-auto">
+        <Button
+          onClick={() => {
+            setLogError(null);
+            setShowLogModal(true);
+          }}
+          size="sm"
+          className="gap-1.5 self-start sm:self-auto"
+        >
           <PlusCircle className="h-4 w-4" />
           Log Study Session
         </Button>
       </div>
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/30 dark:border-red-900 p-3.5 text-sm text-red-800 dark:text-red-300"
+        >
+          <ShieldAlert className="h-4 w-4 mt-0.5 flex-shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {statusMsg && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-green-300 bg-green-50 dark:bg-green-950/30 dark:border-green-900 p-3.5 text-sm text-green-800 dark:text-green-300"
+        >
+          <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0" />
+          <span>{statusMsg}</span>
+        </div>
+      )}
 
       {/* Top 4 KPI Metric Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -256,14 +304,14 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Trajectory Banner */}
-      <div className="rounded-lg bg-gradient-to-r from-blue-50 to-indigo-50/50 border border-blue-200/60 p-4">
+      <div className="rounded-lg bg-primary/5 border border-primary/20 p-4">
         <div className="flex items-start gap-3">
-          <Sparkles className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
+          <Sparkles className="h-5 w-5 text-primary mt-0.5 flex-shrink-0" />
           <div>
-            <h4 className="text-sm font-bold text-blue-900">
+            <h4 className="text-sm font-bold text-foreground">
               Placement Momentum Assessment: {velocity?.pacing_status}
             </h4>
-            <p className="text-xs text-blue-700/90 mt-1 leading-relaxed">
+            <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
               {velocity?.trajectory_note}
             </p>
           </div>
@@ -275,7 +323,7 @@ export default function AnalyticsPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardTitle className="text-base font-bold flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-blue-600" />
+              <Calendar className="h-4 w-4 text-primary" />
               30-Day Activity & Consistency Matrix
             </CardTitle>
             <span className="text-xs text-muted-foreground">
@@ -382,14 +430,23 @@ export default function AnalyticsPage() {
 
       {/* Quick Activity Logger Modal */}
       {showLogModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="log-activity-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
           <Card className="w-full max-w-md bg-card shadow-xl">
-            <CardHeader className="pb-3 border-b">
+            <CardHeader className="pb-3 border-b border-border">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-base font-bold">Log Study Session Activity</CardTitle>
+                <CardTitle id="log-activity-title" className="text-base font-bold">
+                  Log Study Session Activity
+                </CardTitle>
                 <button
+                  type="button"
+                  aria-label="Close activity logger"
                   onClick={() => setShowLogModal(false)}
-                  className="text-muted-foreground hover:text-foreground text-sm font-bold"
+                  className="text-muted-foreground hover:text-foreground text-sm font-bold px-2 py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   ✕
                 </button>
@@ -397,50 +454,61 @@ export default function AnalyticsPage() {
             </CardHeader>
             <CardContent className="pt-4">
               <form onSubmit={handleLogActivity} className="space-y-4">
+                {logError && (
+                  <div
+                    role="alert"
+                    className="rounded-md border border-red-300 bg-red-50 dark:bg-red-950/30 p-2.5 text-xs text-red-800 dark:text-red-300"
+                  >
+                    {logError}
+                  </div>
+                )}
                 <div>
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    Minutes Studied Today:
+                  <label htmlFor="log-minutes" className="text-xs font-semibold text-muted-foreground">
+                    Minutes Studied Today
                   </label>
                   <input
+                    id="log-minutes"
                     type="number"
-                    min="1"
+                    min="0"
                     max="720"
                     value={minutesInput}
                     onChange={(e) => setMinutesInput(Number(e.target.value))}
-                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    Roadmap Tasks Completed:
+                  <label htmlFor="log-tasks" className="text-xs font-semibold text-muted-foreground">
+                    Roadmap Tasks Completed
                   </label>
                   <input
+                    id="log-tasks"
                     type="number"
                     min="0"
                     max="50"
                     value={tasksInput}
                     onChange={(e) => setTasksInput(Number(e.target.value))}
-                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    DSA Problems Practiced:
+                  <label htmlFor="log-dsa" className="text-xs font-semibold text-muted-foreground">
+                    DSA Problems Practiced
                   </label>
                   <input
+                    id="log-dsa"
                     type="number"
                     min="0"
                     max="50"
                     value={dsaInput}
                     onChange={(e) => setDsaInput(Number(e.target.value))}
-                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t">
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
                   <Button
                     type="button"
                     variant="ghost"

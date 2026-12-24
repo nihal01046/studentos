@@ -19,6 +19,10 @@ from apps.accounts.serializers import (
     UserMeSerializer,
     VerifyEmailSerializer,
 )
+from apps.accounts.emails import (
+    send_password_reset_email,
+    send_verification_email,
+)
 from apps.accounts.services import (
     create_email_verification_token,
     create_password_reset_token,
@@ -47,7 +51,8 @@ class RegisterView(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
-        create_email_verification_token(user)
+        raw_token = create_email_verification_token(user)
+        send_verification_email(user, raw_token)
 
         headers = self.get_success_headers(serializer.data)
         return Response(
@@ -76,10 +81,7 @@ class VerifyEmailView(APIView):
         success, message, user = verify_email_with_token(token)
 
         if not success:
-            return Response(
-                {"token": [message]},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise serializers.ValidationError({"token": [message]})
 
         return Response(
             {
@@ -107,7 +109,8 @@ class ResendVerificationView(APIView):
         user = User.objects.filter(email=email, is_active=True).first()
 
         if user and not user.is_email_verified:
-            create_email_verification_token(user)
+            raw_token = create_email_verification_token(user)
+            send_verification_email(user, raw_token)
 
         return Response(
             {"_message": "If your account exists and is unverified, a new verification link has been sent."},
@@ -201,7 +204,8 @@ class PasswordForgotView(APIView):
         user = User.objects.filter(email=email, is_active=True).first()
 
         if user:
-            create_password_reset_token(user)
+            raw_token = create_password_reset_token(user)
+            send_password_reset_email(user, raw_token)
 
         return Response(
             {"_message": "If an account exists with this email, a password reset link has been sent."},
@@ -226,10 +230,7 @@ class PasswordResetView(APIView):
 
         success, message, _ = reset_password_with_token(token, new_password)
         if not success:
-            return Response(
-                {"token": [message]},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise serializers.ValidationError({"token": [message]})
 
         return Response(
             {"_message": message},

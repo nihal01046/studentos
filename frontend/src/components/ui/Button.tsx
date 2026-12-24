@@ -24,10 +24,10 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       "inline-flex items-center justify-center font-medium rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer";
 
     const variantStyles = {
-      primary: "bg-primary text-primary-foreground hover:bg-primary-600 shadow-sm",
-      secondary: "bg-muted text-foreground hover:bg-slate-200 dark:hover:bg-slate-800",
-      outline: "border border-border bg-transparent hover:bg-muted text-foreground",
-      danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm",
+      primary: "bg-primary text-primary-foreground hover:opacity-90 shadow-sm",
+      secondary: "bg-muted text-foreground hover:opacity-90",
+      outline: "border border-input bg-transparent hover:bg-muted text-foreground",
+      danger: "bg-red-700 text-white hover:bg-red-800 shadow-sm",
       ghost: "hover:bg-muted text-foreground",
     };
 

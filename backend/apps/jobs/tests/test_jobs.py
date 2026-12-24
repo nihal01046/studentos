@@ -93,3 +93,21 @@ class JobsTests(TestCase):
         funnel = funnel_res.json()["data"]
         self.assertEqual(funnel["applied"], 1)
         self.assertEqual(funnel["total"], 1)
+
+    def test_demo_jobs_excluded_from_verified_listings(self):
+        """Demo jobs must never appear on verified production job listings."""
+        demo_job = VerifiedJob.objects.create(
+            title="DEMO DATA — NOT A REAL JOB",
+            company_name="Example Corp",
+            location="Bengaluru",
+            work_mode="remote",
+            source_verified=False,
+            is_demo=True,
+            description="Demo only.",
+        )
+        self.client.force_authenticate(user=self.user_a)
+        res = self.client.get("/api/v1/jobs/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        returned_ids = [j["id"] for j in res.json()["data"]]
+        self.assertNotIn(str(demo_job.id), returned_ids)
+        self.assertEqual(self.client.get(f"/api/v1/jobs/{demo_job.id}/").status_code, status.HTTP_404_NOT_FOUND)

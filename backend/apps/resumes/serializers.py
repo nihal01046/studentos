@@ -21,7 +21,7 @@ class ResumeSerializer(serializers.ModelSerializer):
 
 
 class ResumeDraftInputSerializer(serializers.Serializer):
-    title = serializers.CharField(max_length=150, default="My Professional Résumé")
+    title = serializers.CharField(max_length=150, default="My Professional Resume")
     raw_content = serializers.CharField(required=True)
     sections = serializers.DictField(required=False, default=dict)
     is_primary = serializers.BooleanField(required=False, default=True)

@@ -26,8 +26,9 @@ class AuthTests(TestCase):
         }
         res = self.client.post(self.register_url, payload, format="json")
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
-        self.assertTrue(res.data["success"])
-        self.assertEqual(res.data["data"]["user"]["email"], "student@college.edu")
+        body = res.json()
+        self.assertTrue(body["success"])
+        self.assertEqual(body["data"]["user"]["email"], "student@college.edu")
 
         user = User.objects.get(email="student@college.edu")
         self.assertFalse(user.is_email_verified)
@@ -65,8 +66,9 @@ class AuthTests(TestCase):
         payload = {"email": "login@college.edu", "password": "Password123!"}
         res = self.client.post(self.login_url, payload, format="json")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
-        self.assertTrue(res.data["success"])
-        self.assertEqual(res.data["data"]["user"]["email"], "login@college.edu")
+        body = res.json()
+        self.assertTrue(body["success"])
+        self.assertEqual(body["data"]["user"]["email"], "login@college.edu")
 
     def test_login_invalid_credentials_generic_error(self):
         User.objects.create_user(email="exists@college.edu", password="Password123!")

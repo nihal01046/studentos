@@ -65,13 +65,35 @@ class DSASubmissionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DSASubmission
-        fields = ["id", "problem_title", "problem_slug", "language", "code", "passed", "runtime_ms", "created_at"]
-        read_only_fields = ["id", "passed", "runtime_ms", "created_at"]
+        fields = [
+            "id",
+            "problem_title",
+            "problem_slug",
+            "language",
+            "code",
+            "status",
+            "passed",
+            "runtime_ms",
+            "stdout",
+            "stderr",
+            "test_results",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "status",
+            "passed",
+            "runtime_ms",
+            "stdout",
+            "stderr",
+            "test_results",
+            "created_at",
+        ]
 
 
 class DSASubmissionInputSerializer(serializers.Serializer):
     problem_id = serializers.UUIDField(required=True)
-    code = serializers.CharField(required=True)
+    code = serializers.CharField(required=True, allow_blank=True)
     language = serializers.CharField(default="python")
 
 

@@ -192,7 +192,7 @@ def get_readiness_for_profile(profile: StudentProfile) -> dict:
             ComponentInput(
                 key="projects",
                 has_data=False,
-                detail={"reason": "No projects listed yet. Arrives with Phase 8 / Portfolio."},
+                detail={"reason": "No projects listed yet."},
             )
         )
 
@@ -239,13 +239,18 @@ def get_readiness_for_profile(profile: StudentProfile) -> dict:
             ComponentInput(
                 key="resume",
                 has_data=False,
-                detail={"reason": "No résumé created or analyzed yet."},
+                detail={"reason": "No resume created or analyzed yet."},
             )
         )
 
-    # 5. github (weight 10) - Phase 8 Portfolio Engine
+    # 5. github (weight 10) - Portfolio Engine (measured only with synced repositories)
     gh_profile = getattr(profile, "github_profile", None)
-    if gh_profile and gh_profile.deleted_at is None and gh_profile.last_synced_at is not None:
+    if (
+        gh_profile
+        and gh_profile.deleted_at is None
+        and gh_profile.last_synced_at is not None
+        and gh_profile.repositories.filter(deleted_at__isnull=True).exists()
+    ):
         component_inputs.append(
             ComponentInput(
                 key="github",
@@ -260,21 +265,12 @@ def get_readiness_for_profile(profile: StudentProfile) -> dict:
                 },
             )
         )
-    elif profile.github_username:
-        component_inputs.append(
-            ComponentInput(
-                key="github",
-                has_data=True,
-                score=60.0,
-                detail={"username": profile.github_username, "synced": False},
-            )
-        )
     else:
         component_inputs.append(
             ComponentInput(
                 key="github",
                 has_data=False,
-                detail={"reason": "GitHub portfolio not connected or synced yet."},
+                detail={"reason": "GitHub repositories not synced yet."},
             )
         )
 

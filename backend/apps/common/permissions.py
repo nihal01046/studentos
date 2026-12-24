@@ -36,3 +36,35 @@ class IsVerified(permissions.BasePermission):
             and request.user.is_authenticated
             and getattr(request.user, "is_email_verified", False)
         )
+
+
+class IsTPOOrAdmin(permissions.BasePermission):
+    """
+    Allows access only to Training & Placement Officers (tpo) or Admins.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (
+                getattr(request.user, "role", None) in ("tpo", "admin")
+                or getattr(request.user, "is_superuser", False)
+            )
+        )
+
+
+class IsAdminRole(permissions.BasePermission):
+    """
+    Allows access only to platform Administrators.
+    """
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (
+                getattr(request.user, "role", None) == "admin"
+                or getattr(request.user, "is_superuser", False)
+            )
+        )

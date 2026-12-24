@@ -225,3 +225,7 @@ CSRF_TRUSTED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
 ]
+
+# Email delivery defaults (override in dev/prod)
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "StudentOS <no-reply@studentos.local>")
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")

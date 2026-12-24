@@ -13,6 +13,7 @@ ERROR_CODE_MAP = {
     status.HTTP_409_CONFLICT: "CONFLICT",
     status.HTTP_429_TOO_MANY_REQUESTS: "RATE_LIMITED",
     status.HTTP_500_INTERNAL_SERVER_ERROR: "INTERNAL_ERROR",
+    status.HTTP_503_SERVICE_UNAVAILABLE: "SERVICE_UNAVAILABLE",
 }
 
 DEFAULT_MESSAGES = {
@@ -23,6 +24,7 @@ DEFAULT_MESSAGES = {
     "CONFLICT": "A conflict occurred with existing data.",
     "RATE_LIMITED": "Request was throttled. Please try again later.",
     "INTERNAL_ERROR": "An internal server error occurred.",
+    "SERVICE_UNAVAILABLE": "This service is currently unavailable.",
 }
 
 

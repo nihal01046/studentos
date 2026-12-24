@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAVIGATION_ITEMS, NavItem } from "@/lib/constants";
@@ -12,11 +12,23 @@ export function MobileNav() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [selectedPhaseItem, setSelectedPhaseItem] = useState<NavItem | null>(null);
 
+  useEffect(() => {
+    if (!isMenuOpen && !selectedPhaseItem) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsMenuOpen(false);
+        setSelectedPhaseItem(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isMenuOpen, selectedPhaseItem]);
+
   // Essential primary mobile tabs
   const primaryTabs = [
     { title: "Home", href: "/dashboard", icon: LayoutDashboard },
-    { title: "Skills", href: "/skills", icon: Target, isPhase: true, phase: 2 },
-    { title: "Roadmap", href: "/roadmap", icon: Compass, isPhase: true, phase: 3 },
+    { title: "Skills", href: "/skills", icon: Target },
+    { title: "Roadmap", href: "/roadmap", icon: Compass },
     { title: "Profile", href: "/profile", icon: User },
   ];
 
@@ -29,21 +41,6 @@ export function MobileNav() {
         {primaryTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = pathname === tab.href;
-
-          if (tab.isPhase) {
-            const item = NAVIGATION_ITEMS.find((n) => n.href === tab.href);
-            return (
-              <button
-                key={tab.href}
-                type="button"
-                onClick={() => setSelectedPhaseItem(item || null)}
-                className="flex flex-col items-center justify-center p-1.5 rounded-lg text-muted-foreground hover:text-foreground text-[10px] font-medium"
-              >
-                <Icon className="w-5 h-5 mb-0.5 opacity-70" />
-                <span>{tab.title}</span>
-              </button>
-            );
-          }
 
           return (
             <Link

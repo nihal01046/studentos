@@ -1,6 +1,6 @@
 """
 StudentOS Phase 5 & 6 Smoke Verification Script
-Tests Résumé ATS analysis, readiness engine loop, verified jobs matching, and application funnel.
+Tests Resume ATS analysis, readiness engine loop, verified jobs matching, and application funnel.
 """
 
 import json
@@ -86,9 +86,9 @@ def run_smoke():
     # Set Goal to Backend Developer
     client.request("PUT", "/careers/goal/", {"role_slug": "backend-developer"})
 
-    # 3. Create Résumé with Content
+    # 3. Create Resume with Content
     resume_payload = {
-        "title": "Aarav Backend Résumé",
+        "title": "Aarav Backend Resume",
         "raw_content": (
             "Aarav Sharma | aarav@example.com | +91 9876543210 | Kochi\n"
             "Summary: B.Tech Computer Science graduate aiming for Backend Developer roles.\n"
@@ -102,46 +102,51 @@ def run_smoke():
     resume = body["data"]
     assert resume["ats_score"] is not None
     assert resume["ats_score"] >= 60
-    print(f"[3/7] ✓ Résumé saved & ATS score computed: {resume['ats_score']}/100")
+    print(f"[3/7] ✓ Resume saved & ATS score computed: {resume['ats_score']}/100")
 
-    # 4. Verify Readiness Engine Incorporated Résumé Component
+    # 4. Verify Readiness Engine Incorporated Resume Component
     status, body = client.request("GET", "/readiness/")
     assert status == 200, f"Readiness failed: {body}"
     read_data = body["data"]
     resume_comp = read_data["components"]["resume"]
     assert resume_comp["status"] == "measured", f"Expected measured, got {resume_comp['status']}"
     assert resume_comp["score"] == resume["ats_score"]
-    print(f"[4/7] ✓ Readiness engine loop closed: résumé component is now measured at {resume_comp['score']}/100")
+    print(f"[4/7] ✓ Readiness engine loop closed: resume component is now measured at {resume_comp['score']}/100")
 
-    # 5. Fetch Verified Jobs & Verify Match Scoring
+    # 5. Fetch Verified Jobs & Verify Honest Response
     status, body = client.request("GET", "/jobs/")
     assert status == 200, f"Jobs list failed: {body}"
     jobs = body["data"]
-    assert len(jobs) >= 4, f"Expected seeded jobs, got {len(jobs)}"
-    # Verify jobs are sorted by match score descending
+    assert isinstance(jobs, list), f"Expected list from /jobs/, got {type(jobs)}"
     for i in range(len(jobs) - 1):
         assert jobs[i]["match_score"] >= jobs[i + 1]["match_score"]
-    print(f"[5/7] ✓ Verified jobs retrieved: {len(jobs)} openings, sorted by match score (Top: {jobs[0]['match_score']}%)")
+        assert jobs[i].get("is_demo") is False, "Demo jobs must never be returned as verified production listings"
+    print(f"[5/7] ✓ Jobs endpoint verified cleanly: {len(jobs)} real verified opening(s) returned")
 
-    # 6. Apply to Top Matched Job
-    top_job_id = jobs[0]["id"]
-    status, body = client.request(
-        "POST",
-        "/jobs/applications/",
-        {"job_id": top_job_id, "status": "applied", "notes": "Applied on verified portal"},
-    )
-    assert status == 201, f"Application create failed: {body}"
-    app_id = body["data"]["id"]
-    assert body["data"]["status"] == "applied"
-    print(f"[6/7] ✓ Tracked application created for job '{jobs[0]['title']}'")
+    # 6. Check Applications & Funnel Stats
+    if len(jobs) > 0:
+        top_job_id = jobs[0]["id"]
+        status, body = client.request(
+            "POST",
+            "/jobs/applications/",
+            {"job_id": top_job_id, "status": "applied", "notes": "Applied on verified portal"},
+        )
+        assert status == 201, f"Application create failed: {body}"
+        assert body["data"]["status"] == "applied"
+        print(f"[6/7] ✓ Tracked application created for job '{jobs[0]['title']}'")
+    else:
+        status, body = client.request("GET", "/jobs/applications/")
+        assert status == 200 and body["data"] == []
+        print("[6/7] ✓ Honest empty job state verified (no fake seeded jobs)")
 
     # 7. Check Application Funnel Stats
     status, body = client.request("GET", "/jobs/applications/funnel/")
     assert status == 200, f"Funnel failed: {body}"
     funnel = body["data"]
-    assert funnel["applied"] == 1
-    assert funnel["total"] == 1
-    print(f"[7/7] ✓ Funnel statistics updated: {funnel['applied']} applied of {funnel['total']} total")
+    expected_total = 1 if len(jobs) > 0 else 0
+    assert funnel["applied"] == expected_total
+    assert funnel["total"] == expected_total
+    print(f"[7/7] ✓ Funnel statistics verified: {funnel['applied']} applied of {funnel['total']} total")
 
     print("=" * 65)
     print("ALL 7 PHASE 5 & 6 SMOKE CHECKS PASSED CLEANLY!")

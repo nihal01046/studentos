@@ -132,15 +132,24 @@ def run_smoke():
 
     target_problem = problems[0]
     problem_id = target_problem["id"]
-    print(f"\n[6/8] Submitting solved code for '{target_problem['title']}'...")
+    print(f"\n[6/8] Verifying honest DSA judge submission checks for '{target_problem['title']}'...")
+    status_empty, empty_data = client.request("POST", "/dsa/submissions/", {
+        "problem_id": problem_id,
+        "code": "   ",
+        "language": "python",
+    })
+    assert status_empty == 400, f"Empty submission should return 400, got {status_empty}: {empty_data}"
+
     status, sub_data = client.request("POST", "/dsa/submissions/", {
         "problem_id": problem_id,
         "code": "def solve(nums, target):\n    seen = {}\n    for i, num in enumerate(nums):\n        comp = target - num\n        if comp in seen:\n            return [seen[comp], i]\n        seen[num] = i\n    return []",
         "language": "python",
     })
-    assert status == 201, f"DSA submission failed: {sub_data}"
-    assert sub_data["data"]["passed"] is True, "Submission passed should be True"
-    print(f"  -> DSA submission logged: ID {sub_data['data']['id']} with passed={sub_data['data']['passed']}.")
+    assert status in (201, 503), f"Expected 201 (sandbox available) or 503 (Judge unavailable), got {status}: {sub_data}"
+    if status == 503:
+        print("  -> Verified honest 503 SERVICE_UNAVAILABLE (no fake passed=True/runtime_ms=38).")
+    else:
+        print(f"  -> Isolated sandbox evaluated submission: status={sub_data['data']['status']}, passed={sub_data['data']['passed']}.")
 
     print("\n[7/8] Starting Grounded AI Mentor Conversation...")
     status, mentor_msg = client.request("POST", "/mentor/chat/", {
@@ -155,13 +164,13 @@ def run_smoke():
     print(f"     \"{mentor_reply[:140]}...\"")
     print(f"  -> Citations verified: {[c['label'] for c in citations]}")
 
-    print("\n[8/8] Verifying Readiness engine incorporates Interview & DSA scores...")
+    print("\n[8/8] Verifying Readiness engine incorporates Interview score without faking DSA when judge unavailable...")
     status, readiness_data = client.request("GET", "/readiness/")
     assert status == 200, f"Readiness fetch failed: {readiness_data}"
     read_data = readiness_data["data"]
     components = read_data["components"]
     assert components["interview"]["status"] == "measured", f"Interview status should be measured, got {components['interview']}"
-    assert components["dsa"]["status"] == "measured", f"DSA status should be measured, got {components['dsa']}"
+    assert components["dsa"]["status"] == "insufficient_data", f"DSA status should stay insufficient_data when judge is unavailable, got {components['dsa']}"
     assert float(components["interview"]["score"]) == float(tech_score)
     print(f"  -> Readiness overall score: {read_data['score']}/100 ({read_data['confidence']} confidence)")
     print(f"  -> Interview component: {components['interview']['score']} (status: {components['interview']['status']})")

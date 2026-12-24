@@ -31,6 +31,7 @@ interface JobItem {
   salary_max: string | null;
   currency: string;
   source_verified: boolean;
+  is_demo?: boolean;
   match_score: number;
   created_at: string;
 }
@@ -72,6 +73,8 @@ export default function JobsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedWorkMode, setSelectedWorkMode] = useState("");
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [actionErr, setActionErr] = useState<string | null>(null);
 
   // Queries
   const { data: jobs, isLoading: loadingJobs } = useQuery<JobItem[]>({
@@ -110,7 +113,12 @@ export default function JobsPage() {
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ["applications"] });
       queryClient.invalidateQueries({ queryKey: ["funnel-stats"] });
-      alert(vars.status === "applied" ? "Marked as Applied!" : "Job saved to your tracker.");
+      setActionErr(null);
+      setActionMsg(vars.status === "applied" ? "Marked as Applied." : "Job saved to your tracker.");
+    },
+    onError: (err: any) => {
+      setActionMsg(null);
+      setActionErr(err?.error?.message || "Failed to update application.");
     },
   });
 
@@ -177,6 +185,19 @@ export default function JobsPage() {
         </div>
       </div>
 
+      {actionMsg && (
+        <div role="status" className="rounded-lg border border-green-300 bg-green-50 dark:bg-green-950/30 p-3 text-xs text-green-800 dark:text-green-300 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span>{actionMsg}</span>
+        </div>
+      )}
+
+      {actionErr && (
+        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-800 dark:text-red-300">
+          {actionErr}
+        </div>
+      )}
+
       {/* Funnel Metrics Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
         {[
@@ -241,9 +262,15 @@ export default function JobsPage() {
                     <div className="space-y-1.5 max-w-xl">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-sm text-foreground">{job.title}</span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 flex items-center gap-1">
-                          <ShieldCheck className="w-3 h-3" /> Verified Employer
-                        </span>
+                        {job.is_demo ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                            DEMO DATA — NOT A REAL JOB
+                          </span>
+                        ) : job.source_verified ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-500/10 text-green-700 dark:text-green-300 flex items-center gap-1">
+                            <ShieldCheck className="w-3 h-3" /> Verified Employer
+                          </span>
+                        ) : null}
                         <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-muted text-muted-foreground uppercase">
                           {job.work_mode}
                         </span>
@@ -297,8 +324,11 @@ export default function JobsPage() {
               })}
             </div>
           ) : (
-            <div className="py-12 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
-              No matching verified openings found. Try adjusting your search keyword or filters.
+            <div className="py-12 text-center text-sm text-muted-foreground border border-dashed border-border rounded-xl space-y-1.5">
+              <p className="font-medium text-foreground">No verified jobs are currently available.</p>
+              <p className="text-xs">
+                Verified employer openings appear here when ingested from a configured verified job feed.
+              </p>
             </div>
           )}
         </div>

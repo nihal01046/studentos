@@ -2,7 +2,10 @@ from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from apps.common.views import APIRootView
+
 urlpatterns = [
+    path("", APIRootView.as_view(), name="api-root"),
     path("admin/", admin.site.urls),
     # OpenAPI Schema & Docs
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

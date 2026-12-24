@@ -1,7 +1,7 @@
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import APIException, NotFound, Throttled, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -14,6 +14,14 @@ from apps.github_portfolio.analyzer import (
     compute_repository_relevance,
     generate_project_recommendations,
 )
+from apps.github_portfolio.client import (
+    GitHubRateLimitError,
+    GitHubUnavailableError,
+    GitHubUserNotFoundError,
+    GitHubValidationError,
+    fetch_github_user_portfolio,
+    validate_github_username,
+)
 from apps.github_portfolio.models import GitHubProfile, GitHubRepository
 from apps.github_portfolio.serializers import (
     GitHubProfileSerializer,
@@ -22,6 +30,12 @@ from apps.github_portfolio.serializers import (
     GitHubSyncInputSerializer,
 )
 from apps.students.models import StudentProfile
+
+
+class GitHubServiceUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "GitHub synchronization service is temporarily unavailable."
+    default_code = "service_unavailable"
 
 
 def _get_student_profile(user) -> StudentProfile:
@@ -86,79 +100,61 @@ class GitHubSyncView(APIView):
         serializer = GitHubSyncInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        username = serializer.validated_data["username"].strip()
-        custom_repos = serializer.validated_data.get("repositories", [])
+        raw_username = serializer.validated_data["username"]
+        custom_repos = serializer.validated_data.get("repositories")
         target_skills = _get_target_skills(profile)
 
-        # Upsert GitHubProfile
+        try:
+            username = validate_github_username(raw_username)
+        except GitHubValidationError as exc:
+            raise ValidationError({"username": [str(exc)]})
+
+        profile_url = f"https://github.com/{username}"
+        avatar_url = f"https://avatars.githubusercontent.com/{username}"
+
+        if custom_repos:
+            repos_to_process = custom_repos
+        else:
+            try:
+                fetched = fetch_github_user_portfolio(username)
+            except GitHubValidationError as exc:
+                raise ValidationError({"username": [str(exc)]})
+            except GitHubUserNotFoundError as exc:
+                raise NotFound(str(exc))
+            except GitHubRateLimitError as exc:
+                raise Throttled(detail=str(exc))
+            except GitHubUnavailableError as exc:
+                raise GitHubServiceUnavailable(detail=str(exc))
+
+            username = fetched["username"]
+            profile_url = fetched["profile_url"]
+            avatar_url = fetched["avatar_url"] or avatar_url
+            repos_to_process = fetched["repositories"]
+
+        # Upsert GitHubProfile only after valid input & non-error response
         gh_profile, _ = GitHubProfile.objects.get_or_create(
             student=profile,
             defaults={
                 "username": username,
-                "profile_url": f"https://github.com/{username}",
-                "avatar_url": f"https://avatars.githubusercontent.com/{username}",
+                "profile_url": profile_url,
+                "avatar_url": avatar_url,
             },
         )
         gh_profile.username = username
-        gh_profile.profile_url = f"https://github.com/{username}"
-        gh_profile.avatar_url = f"https://avatars.githubusercontent.com/{username}"
+        gh_profile.profile_url = profile_url
+        gh_profile.avatar_url = avatar_url
         gh_profile.deleted_at = None
         gh_profile.last_synced_at = timezone.now()
 
-        # If custom repos provided by client or import
-        repos_to_process = custom_repos
-        if not repos_to_process:
-            # Seed standard portfolio structure for the username
-            repos_to_process = [
-                {
-                    "name": "fullstack-career-os",
-                    "full_name": f"{username}/fullstack-career-os",
-                    "html_url": f"https://github.com/{username}/fullstack-career-os",
-                    "description": "Production career operating system built with Django, DRF, PostgreSQL, and Next.js.",
-                    "language": "Python",
-                    "stars_count": 8,
-                    "forks_count": 2,
-                    "has_readme": True,
-                    "has_tests": True,
-                    "commit_count": 42,
-                    "topics": ["django", "python", "postgresql", "nextjs", "drf", "rest-api"],
-                    "is_featured": True,
-                },
-                {
-                    "name": "distributed-rate-limiter",
-                    "full_name": f"{username}/distributed-rate-limiter",
-                    "html_url": f"https://github.com/{username}/distributed-rate-limiter",
-                    "description": "High-throughput token bucket rate limiter service with Redis and Docker.",
-                    "language": "Python",
-                    "stars_count": 4,
-                    "forks_count": 1,
-                    "has_readme": True,
-                    "has_tests": True,
-                    "commit_count": 18,
-                    "topics": ["redis", "python", "docker", "caching", "rate-limiting"],
-                    "is_featured": False,
-                },
-                {
-                    "name": "algorithm-challenge-solutions",
-                    "full_name": f"{username}/algorithm-challenge-solutions",
-                    "html_url": f"https://github.com/{username}/algorithm-challenge-solutions",
-                    "description": "Clean, tested solutions for core data structures and engineering interview problems.",
-                    "language": "Python",
-                    "stars_count": 1,
-                    "forks_count": 0,
-                    "has_readme": True,
-                    "has_tests": True,
-                    "commit_count": 25,
-                    "topics": ["dsa", "algorithms", "data-structures"],
-                    "is_featured": False,
-                },
-            ]
+        # Preserve featured flags across repeated syncs when full_name matches
+        previously_featured = set(
+            gh_profile.repositories.filter(is_featured=True).values_list("full_name", flat=True)
+        )
 
         analyzed_repos = []
         all_languages = set()
         total_stars = 0
 
-        # Mark previous repos as inactive
         gh_profile.repositories.all().delete()
 
         for repo_info in repos_to_process:
@@ -169,24 +165,27 @@ class GitHubSyncView(APIView):
             lang = repo_info.get("language") or ""
             if lang:
                 all_languages.add(lang)
-            total_stars += repo_info.get("stars_count", 0)
+            total_stars += int(repo_info.get("stars_count", 0) or 0)
+
+            full_name = repo_info.get("full_name", f"{username}/{repo_info.get('name', 'repo')}")
+            is_featured = bool(repo_info.get("is_featured", False)) or (full_name in previously_featured)
 
             repo_obj = GitHubRepository.objects.create(
                 github_profile=gh_profile,
                 name=repo_info.get("name", "repo"),
-                full_name=repo_info.get("full_name", f"{username}/{repo_info.get('name', 'repo')}"),
-                html_url=repo_info.get("html_url", f"https://github.com/{username}/{repo_info.get('name', 'repo')}"),
+                full_name=full_name,
+                html_url=repo_info.get("html_url", f"https://github.com/{full_name}"),
                 description=repo_info.get("description", ""),
                 language=lang,
-                stars_count=repo_info.get("stars_count", 0),
-                forks_count=repo_info.get("forks_count", 0),
-                has_readme=repo_info.get("has_readme", False),
-                has_tests=repo_info.get("has_tests", False),
-                commit_count=repo_info.get("commit_count", 0),
+                stars_count=int(repo_info.get("stars_count", 0) or 0),
+                forks_count=int(repo_info.get("forks_count", 0) or 0),
+                has_readme=bool(repo_info.get("has_readme", False)),
+                has_tests=bool(repo_info.get("has_tests", False)),
+                commit_count=int(repo_info.get("commit_count", 0) or 0),
                 topics=repo_info.get("topics", []),
                 role_relevance_score=rel_score,
                 score_breakdown=breakdown,
-                is_featured=repo_info.get("is_featured", False),
+                is_featured=is_featured,
             )
             analyzed_repos.append({
                 "role_relevance_score": rel_score,

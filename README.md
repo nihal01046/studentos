@@ -2,13 +2,13 @@
 
 > **The Career Operating System for Indian College Students** (BCA, BSc CS, BTech, MCA).
 
-StudentOS bridges the gap between academic curriculum and high-growth tech careers. Built with deterministic scoring engines, an ATS-friendly résumé builder, grounded AI mentoring, verified job matching, technical interview simulators, and institutional cohort analytics for colleges and TPOs.
+StudentOS bridges the gap between academic curriculum and high-growth tech careers. Built with deterministic scoring engines, an ATS-friendly resume builder, grounded AI mentoring, verified job matching, technical interview simulators, and institutional cohort analytics for colleges and TPOs.
 
 ---
 
 ## 🌟 Core Pillars & Ground Rules
 
-1. **Nothing Fake:** Zero hallucinated jobs, companies, test scores, or résumé items. Unmeasured components default to neutral priors with explicit confidence indicators.
+1. **Nothing Fake:** Zero hallucinated jobs, companies, test scores, or resume items. Unmeasured components default to neutral priors with explicit confidence indicators.
 2. **Every Control Works:** No button theatre or dead-end controls. Everything is backed by active REST APIs.
 3. **Numbers are Computed, Never Guessed:** Readiness scores, match percentages, and streak metrics are pure, deterministic, unit-tested functions.
 4. **AI Never Writes to Database:** Large Language Models propose structured JSON; validated server-side logic handles all persistence.
@@ -23,7 +23,7 @@ StudentOS bridges the gap between academic curriculum and high-growth tech caree
 - **Scoring & Engines:**
   - Pure Python deterministic gap analysis & readiness engine (`apps.careers.scoring`).
   - Milestone roadmap & action generator (`apps.roadmap.engine`).
-  - ATS résumé scanner & role target optimizer (`apps.resumes.analyzer`).
+  - ATS resume scanner & role target optimizer (`apps.resumes.analyzer`).
   - Deterministic rubric-based interview evaluation (`apps.interviews.evaluator`).
   - GitHub portfolio analyzer & unclosed skill project blueprints (`apps.github_portfolio.analyzer`).
   - Daily rollups, velocity pacing & streak engine (`apps.analytics.engine`).
@@ -40,7 +40,7 @@ StudentOS bridges the gap between academic curriculum and high-growth tech caree
 | **Phase 3** | **Roadmap & Execution** | Deterministic milestones, "What should I do now?" engine (30/60/90m action windows). |
 | **Phase 4** | **Academics & Exam Planner** | Semester units, exams, assignments, revision planner, and unified urgency deadlines. |
 | **Phase 4.5** | **MVP Gate** | 11-rule automated honesty contract audit passing with zero violations. |
-| **Phase 5** | **Résumé Builder & ATS** | ATS score calculator, target role optimization, bullet formatting, PDF export. |
+| **Phase 5** | **Resume Builder & ATS** | ATS score calculator, target role optimization, bullet formatting, PDF export. |
 | **Phase 6** | **Verified Jobs & Applications** | Direct listings from verified tech employers, deterministic match scoring, funnel tracking. |
 | **Phase 7** | **Interview & Grounded AI** | Rubric interview simulator, DSA judge with seeded challenges, grounded AI mentor. |
 | **Phase 8** | **GitHub Portfolio Hub** | Repository analysis (README, skills, rigour), role alignment, grounded project blueprints. |

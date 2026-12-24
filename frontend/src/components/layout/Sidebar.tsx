@@ -74,7 +74,7 @@ export function Sidebar() {
         {/* Footer info */}
         <div className="p-4 border-t border-border">
           <div className="text-xs text-muted-foreground space-y-1">
-            <p className="font-medium text-foreground">Phase 1 Foundation</p>
+            <p className="font-medium text-foreground">Deterministic Career OS</p>
             <p className="text-[11px] leading-relaxed">
               Real data only. Deterministic calculations.
             </p>

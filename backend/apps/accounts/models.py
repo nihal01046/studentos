@@ -16,6 +16,7 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel, SoftDeleteModel
     ROLE_CHOICES = [
         ("student", "Student"),
         ("mentor", "Mentor"),
+        ("tpo", "Training & Placement Officer"),
         ("admin", "Admin"),
     ]
 

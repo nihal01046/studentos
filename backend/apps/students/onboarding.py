@@ -101,10 +101,10 @@ ONBOARDING_STEPS = [
     {
         "number": 13,
         "key": "resume",
-        "title": "Resume Upload",
+        "title": "Resume Builder & ATS",
         "required": False,
-        "deferred": True,
-        "deferred_note": "Arrives in Phase 5: Résumé",
+        "deferred": False,
+        "deferred_note": "Resume Builder & ATS Audit is live at /resume — you can upload/draft a resume anytime or skip for now.",
     },
     {
         "number": 14,
@@ -119,8 +119,8 @@ ONBOARDING_STEPS = [
         "key": "roadmap",
         "title": "First Career Roadmap",
         "required": False,
-        "deferred": True,
-        "deferred_note": "Arrives in Phase 3: Roadmap",
+        "deferred": False,
+        "deferred_note": "Career Roadmap is live at /roadmap and builds automatically from your Skills & Target Role.",
     },
 ]
 
@@ -186,6 +186,7 @@ def get_onboarding_summary(profile):
         "missing_required": missing_required,
         "is_completed": profile.onboarding_completed,
         "completed_at": profile.onboarding_completed_at,
+        "onboarding_data": profile.onboarding_data or {},
         "steps": step_details,
     }
 
@@ -271,9 +272,77 @@ def save_step_data(profile, step_number, data):
         if "graduation_year" in data:
             profile.graduation_year = data["graduation_year"]
 
+    elif key == "skills":
+        from django.utils.text import slugify
+        from django.db.models import Q
+        from apps.careers.models import Skill, StudentSkill
+
+        skills_payload = data.get("skills", [])
+        if isinstance(skills_payload, list):
+            for item in skills_payload:
+                if isinstance(item, dict):
+                    raw_name = str(item.get("name") or item.get("slug") or "").strip()
+                    level_val = item.get("level", 60)
+                    provenance = str(item.get("provenance") or "self")
+                else:
+                    raw_name = str(item or "").strip()
+                    level_val = 60
+                    provenance = "self"
+
+                if not raw_name:
+                    continue
+                try:
+                    level_int = max(0, min(100, int(level_val)))
+                except (TypeError, ValueError):
+                    level_int = 60
+                if provenance not in ("self", "project", "quiz", "github", "certificate"):
+                    provenance = "self"
+
+                slug_candidate = slugify(raw_name)
+                skill_obj = Skill.objects.filter(
+                    Q(slug__iexact=slug_candidate) | Q(name__iexact=raw_name)
+                ).first()
+                if not skill_obj and slug_candidate:
+                    skill_obj, _ = Skill.objects.get_or_create(
+                        slug=slug_candidate,
+                        defaults={"name": raw_name[:100], "category": "concept"},
+                    )
+                if skill_obj:
+                    StudentSkill.objects.update_or_create(
+                        profile=profile,
+                        skill=skill_obj,
+                        deleted_at__isnull=True,
+                        defaults={
+                            "level": level_int,
+                            "provenance": provenance,
+                        },
+                    )
+
     elif key == "target_role":
-        if "target_role" in data:
-            profile.target_job_role_title = data["target_role"]
+        from django.utils.text import slugify
+        from django.db.models import Q
+        from apps.careers.models import CareerGoal, JobRole
+
+        raw_role = str(data.get("target_role") or "").strip()
+        if raw_role:
+            role_obj = JobRole.objects.filter(
+                Q(slug__iexact=raw_role) | Q(slug__iexact=slugify(raw_role)) | Q(title__iexact=raw_role),
+                is_active=True,
+            ).first()
+            if not role_obj and not JobRole.objects.exists():
+                role_obj, _ = JobRole.objects.get_or_create(
+                    slug=slugify(raw_role) or "target-role",
+                    defaults={"title": raw_role[:100], "family": "backend"},
+                )
+            if role_obj:
+                profile.target_job_role_title = role_obj.title
+                CareerGoal.objects.update_or_create(
+                    profile=profile,
+                    is_primary=True,
+                    defaults={"role": role_obj},
+                )
+            else:
+                profile.target_job_role_title = raw_role
 
     elif key == "salary":
         if "min_salary" in data:

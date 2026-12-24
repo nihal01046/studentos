@@ -21,7 +21,7 @@ export default function LandingPage() {
           </Link>
           <Link
             href="/register"
-            className="text-sm font-medium px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary-600 transition-colors shadow-sm"
+            className="text-sm font-medium px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-colors shadow-sm"
           >
             Get started
           </Link>
@@ -31,7 +31,7 @@ export default function LandingPage() {
       {/* Hero */}
       <main className="flex-1 flex flex-col items-center justify-center px-4 py-16 max-w-4xl mx-auto text-center">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-muted/50 text-xs font-medium text-muted-foreground mb-6">
-          <span>Phase 1 Foundation</span>
+          <span>Deterministic Career Engine</span>
           <span className="w-1 h-1 rounded-full bg-primary" />
           <span>No fabricated data</span>
         </div>
@@ -48,7 +48,7 @@ export default function LandingPage() {
         <div className="flex flex-col sm:flex-row items-center gap-3">
           <Link
             href="/register"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-primary text-primary-foreground font-medium hover:bg-primary-600 transition-colors shadow-sm"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-primary text-primary-foreground font-medium hover:opacity-90 transition-colors shadow-sm"
           >
             Create free account
             <ArrowRight className="w-4 h-4" />
@@ -67,7 +67,7 @@ export default function LandingPage() {
             <ShieldCheck className="w-6 h-6 text-primary mb-3" />
             <h3 className="font-semibold text-base mb-1">Nothing Fake</h3>
             <p className="text-sm text-muted-foreground">
-              We never invent job openings, test scores, or résumé metrics. If data is absent, the system says so honestly.
+              We never invent job openings, test scores, or resume metrics. If data is absent, the system says so honestly.
             </p>
           </div>
           <div className="p-5 rounded-xl border border-border bg-card">

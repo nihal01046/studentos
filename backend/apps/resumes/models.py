@@ -13,7 +13,7 @@ class Resume(TimeStampedModel, SoftDeleteModel):
         related_name="resumes",
         db_index=True,
     )
-    title = models.CharField(max_length=150, default="My Professional Résumé")
+    title = models.CharField(max_length=150, default="My Professional Resume")
     file = models.FileField(upload_to="resumes/%Y/%m/", null=True, blank=True)
     raw_content = models.TextField(blank=True, help_text="Plain text extracted from uploaded PDF or drafted directly")
     sections = models.JSONField(

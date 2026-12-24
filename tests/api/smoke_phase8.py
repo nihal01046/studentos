@@ -96,14 +96,44 @@ def run_smoke():
     assert prof_data["data"]["connected"] is False, "Expected connected=False"
     print("  -> Confirmed clean empty state: No GitHub profile connected.")
 
-    print("\n[3/7] Syncing GitHub repositories with deterministic role analysis...")
+    print("\n[3/7] Syncing GitHub repositories with explicit repository payload (no fake fallback)...")
     status, sync_data = client.request("POST", "/github/sync/", {
-        "username": "student-dev",
+        "username": "octocat-tester",
+        "repositories": [
+            {
+                "name": "backend-api-service",
+                "full_name": "octocat-tester/backend-api-service",
+                "html_url": "https://github.com/octocat-tester/backend-api-service",
+                "description": "REST API with Django and PostgreSQL",
+                "language": "Python",
+                "stars_count": 3,
+                "forks_count": 1,
+                "has_readme": True,
+                "has_tests": True,
+                "commit_count": 15,
+                "topics": ["python", "django", "postgresql", "rest-api"],
+                "is_featured": True,
+            },
+            {
+                "name": "sql-query-bench",
+                "full_name": "octocat-tester/sql-query-bench",
+                "html_url": "https://github.com/octocat-tester/sql-query-bench",
+                "description": "Database indexing benchmarks",
+                "language": "SQL",
+                "stars_count": 1,
+                "forks_count": 0,
+                "has_readme": True,
+                "has_tests": False,
+                "commit_count": 6,
+                "topics": ["postgresql", "sql"],
+                "is_featured": False,
+            },
+        ],
     })
     assert status == 200, f"GitHub sync failed: {sync_data}"
     gh_profile = sync_data["data"]
     repos = gh_profile["repositories"]
-    assert len(repos) >= 3, f"Expected synced repositories, got {len(repos)}"
+    assert len(repos) == 2, f"Expected 2 synced repositories, got {len(repos)}"
     overall_score = float(gh_profile["overall_relevance_score"])
     assert overall_score > 0, "Overall relevance score must be computed"
     print(f"  -> Synced {len(repos)} repositories.")

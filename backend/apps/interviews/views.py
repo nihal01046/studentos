@@ -1,12 +1,17 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema
 
 from apps.careers.selectors import get_primary_goal
+from apps.interviews.judge import (
+    JudgeUnavailableError,
+    SubmissionValidationError,
+    evaluate_dsa_submission,
+)
 from apps.interviews.models import (
     DSAPracticeProblem,
     DSASubmission,
@@ -30,6 +35,12 @@ from apps.interviews.serializers import (
     MentorChatInputSerializer,
 )
 from apps.students.models import StudentProfile
+
+
+class JudgeServiceUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "Judge unavailable."
+    default_code = "service_unavailable"
 
 
 def _get_student_profile(user) -> StudentProfile:
@@ -66,7 +77,7 @@ class InterviewSessionListCreateView(APIView):
         intrv_type = serializer.validated_data.get("interview_type", "technical")
         goal = get_primary_goal(profile)
         role = goal.role if goal else None
-        role_name = role.title if role else "Backend Software Engineer"
+        role_name = role.title if role else "General Software Engineering"
 
         session = InterviewSession.objects.create(
             profile=profile,
@@ -171,7 +182,13 @@ class InterviewMessageCreateView(APIView):
             content=reply,
         )
 
-        return Response(InterviewMessageSerializer(interviewer_msg).data, status=status.HTTP_201_CREATED)
+        data = InterviewMessageSerializer(interviewer_msg).data
+        data["mode"] = "deterministic"
+        data["mode_notice"] = (
+            "Deterministic structured follow-up mode (no external LLM configured). "
+            "Scoring uses deterministic 60% technical depth / 40% communication clarity weights."
+        )
+        return Response(data, status=status.HTTP_201_CREATED)
 
 
 class InterviewEvaluateView(APIView):
@@ -225,14 +242,27 @@ class DSASubmissionCreateView(APIView):
         serializer.is_valid(raise_exception=True)
 
         problem = get_object_or_404(DSAPracticeProblem, id=serializer.validated_data["problem_id"])
+        code = serializer.validated_data["code"]
+        language = serializer.validated_data.get("language", "python")
+
+        try:
+            verdict = evaluate_dsa_submission(problem, code=code, language=language)
+        except SubmissionValidationError as exc:
+            raise ValidationError({"code": [str(exc)]})
+        except JudgeUnavailableError as exc:
+            raise JudgeServiceUnavailable(detail=str(exc))
 
         sub = DSASubmission.objects.create(
             profile=profile,
             problem=problem,
-            code=serializer.validated_data["code"],
-            language=serializer.validated_data.get("language", "python"),
-            passed=True,
-            runtime_ms=38,
+            code=code,
+            language=language,
+            status=verdict["status"],
+            passed=verdict["passed"],
+            runtime_ms=verdict["runtime_ms"],
+            stdout=verdict["stdout"],
+            stderr=verdict["stderr"],
+            test_results=verdict["test_results"],
         )
 
         return Response(DSASubmissionSerializer(sub).data, status=status.HTTP_201_CREATED)

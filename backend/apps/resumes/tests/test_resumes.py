@@ -1,6 +1,6 @@
 """
-Résumé & ATS Analysis Tests
-Verifies résumé creation, ATS scoring, section detection, and cross-user isolation.
+Resume & ATS Analysis Tests
+Verifies resume creation, ATS scoring, section detection, and cross-user isolation.
 """
 
 from django.contrib.auth import get_user_model
@@ -74,7 +74,7 @@ class ResumeTests(TestCase):
         self.assertGreaterEqual(analysis["breakdown"]["metric_density"]["metric_count"], 2)
 
     def test_resume_creation_and_analysis_endpoint(self):
-        """Creating a résumé stores ats_score and ats_feedback."""
+        """Creating a resume stores ats_score and ats_feedback."""
         self.client.force_authenticate(user=self.user_a)
 
         payload = {
@@ -92,9 +92,54 @@ class ResumeTests(TestCase):
         self.assertIn("breakdown", analysis_res.json()["data"])
 
     def test_cross_user_isolation(self):
-        """User B cannot view User A's résumé."""
+        """User B cannot view User A's resume."""
         resume = Resume.objects.create(profile=self.profile_a, title="User A Resume", raw_content="Private")
 
         self.client.force_authenticate(user=self.user_b)
         res = self.client.get(f"/api/v1/resumes/{resume.id}/")
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_years_phone_numbers_and_bare_digits_not_counted_as_metrics(self):
+        """Years (2022-2026), phone numbers, and list numbers must yield 0 quantified metrics."""
+        unquantified_resume = """
+        Candidate Name
+        Email: student@example.com | Phone: +91 9876543210 | 9123456789
+        Education
+        B.Tech Computer Science (2022 - 2026), CGPA 8.5
+        Projects
+        1. Campus Portal
+        2. Assignment Tracker built over 4 semesters
+        """
+        analysis = analyze_resume_content(unquantified_resume, {}, self.role)
+        self.assertEqual(analysis["breakdown"]["metric_density"]["metric_count"], 0)
+        self.assertEqual(analysis["breakdown"]["metric_density"]["score"], 0)
+
+    def test_resume_patch_and_soft_delete(self):
+        """User can update a resume (recomputing ATS) and soft delete it (204)."""
+        self.client.force_authenticate(user=self.user_a)
+        res_create = self.client.post(
+            "/api/v1/resumes/",
+            {"title": "Initial Draft", "raw_content": "Education: B.Tech CS\nSkills: SQL"},
+            format="json",
+        )
+        self.assertEqual(res_create.status_code, status.HTTP_201_CREATED)
+        resume_id = res_create.json()["data"]["id"]
+        initial_score = res_create.json()["data"]["ats_score"]
+
+        res_patch = self.client.patch(
+            f"/api/v1/resumes/{resume_id}/",
+            {
+                "title": "Updated Backend Resume",
+                "raw_content": (
+                    "Email: s@example.com | +91 9876543210\nSummary: Backend\n"
+                    "Education: B.Tech CS\nSkills: Python\nProjects: 40% latency drop serving 500+ requests\n"
+                ),
+            },
+            format="json",
+        )
+        self.assertEqual(res_patch.status_code, status.HTTP_200_OK)
+        self.assertGreater(res_patch.json()["data"]["ats_score"], initial_score)
+
+        res_del = self.client.delete(f"/api/v1/resumes/{resume_id}/")
+        self.assertEqual(res_del.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(self.client.get(f"/api/v1/resumes/{resume_id}/").status_code, status.HTTP_404_NOT_FOUND)

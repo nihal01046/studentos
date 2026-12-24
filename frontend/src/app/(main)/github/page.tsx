@@ -22,6 +22,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/badge";
+import { apiClient } from "@/lib/api";
 
 interface ScoreBreakdown {
   readme_score: number;
@@ -49,7 +50,8 @@ interface Repository {
 }
 
 interface GitHubProfile {
-  id: string;
+  id?: string;
+  connected?: boolean;
   username: string;
   profile_url: string;
   avatar_url: string;
@@ -70,107 +72,133 @@ interface ProjectRecommendation {
   key_deliverables: string[];
 }
 
+function getApiErrorMessage(err: any, fallback: string): string {
+  if (err?.error?.message) return err.error.message;
+  if (err?.message) return err.message;
+  return fallback;
+}
+
 export default function GitHubPortfolioPage() {
   const [profile, setProfile] = useState<GitHubProfile | null>(null);
   const [recommendations, setRecommendations] = useState<ProjectRecommendation[]>([]);
-  const [targetRole, setTargetRole] = useState<string>("Backend Engineer");
+  const [targetRole, setTargetRole] = useState<string>("Target Role");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [togglingRepoId, setTogglingRepoId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [usernameInput, setUsernameInput] = useState("");
   const [activeTab, setActiveTab] = useState<"repositories" | "recommendations">("repositories");
   const [selectedRepo, setSelectedRepo] = useState<Repository | null>(null);
 
   useEffect(() => {
-    fetchProfile();
-    fetchRecommendations();
+    void loadInitial();
   }, []);
 
-  const fetchProfile = async () => {
-    try {
-      const res = await fetch("/api/v1/github/profile/");
-      if (res.ok) {
-        const json = await res.json();
-        if (json.data && json.data.username) {
-          setProfile(json.data);
-          setUsernameInput(json.data.username);
-        } else {
-          setProfile(null);
-        }
-      }
-    } catch (err) {
-      console.error("Failed to fetch GitHub profile", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loadInitial = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    const [profRes, recRes] = await Promise.allSettled([
+      apiClient<GitHubProfile>("/api/v1/github/profile/"),
+      apiClient<{ target_role?: string; recommendations?: ProjectRecommendation[] }>(
+        "/api/v1/github/recommendations/"
+      ),
+    ]);
 
-  const fetchRecommendations = async () => {
-    try {
-      const res = await fetch("/api/v1/github/recommendations/");
-      if (res.ok) {
-        const json = await res.json();
-        setTargetRole(json.data.target_role || "Software Engineer");
-        setRecommendations(json.data.recommendations || []);
+    if (profRes.status === "fulfilled") {
+      const data = profRes.value;
+      if (data && data.username) {
+        setProfile(data);
+        setUsernameInput(data.username);
+        if (data.repositories?.length > 0) {
+          setSelectedRepo((prev) => prev || data.repositories[0]);
+        }
+      } else {
+        setProfile(null);
       }
-    } catch (err) {
-      console.error("Failed to fetch recommendations", err);
+    } else {
+      setErrorMsg(getApiErrorMessage(profRes.reason, "Failed to load GitHub profile."));
     }
+
+    if (recRes.status === "fulfilled") {
+      setTargetRole(recRes.value.target_role || "Target Role");
+      setRecommendations(recRes.value.recommendations || []);
+    }
+    setLoading(false);
   };
 
   const handleSync = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!usernameInput.trim()) return;
+    const cleaned = usernameInput.trim();
+    if (!cleaned) {
+      setErrorMsg("Enter a valid GitHub username before syncing.");
+      return;
+    }
 
     setSyncing(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
     try {
-      const res = await fetch("/api/v1/github/sync/", {
+      const synced = await apiClient<GitHubProfile>("/api/v1/github/sync/", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: usernameInput.trim() }),
+        body: JSON.stringify({ username: cleaned }),
       });
-      if (res.ok) {
-        const json = await res.json();
-        setProfile(json.data);
-        if (json.data.repositories && json.data.repositories.length > 0) {
-          setSelectedRepo(json.data.repositories[0]);
-        }
-      }
-    } catch (err) {
-      console.error("Sync error", err);
+      setProfile(synced);
+      setSelectedRepo(synced?.repositories?.[0] || null);
+      setStatusMsg(
+        synced?.repositories?.length
+          ? `Synced ${synced.repositories.length} public repositories for @${synced.username}.`
+          : `Connected @${synced.username}, but no public non-fork repositories were returned.`
+      );
+    } catch (err: any) {
+      setErrorMsg(
+        getApiErrorMessage(
+          err,
+          "GitHub synchronization failed. Check the username or try again later."
+        )
+      );
     } finally {
       setSyncing(false);
     }
   };
 
   const toggleFeatured = async (repo: Repository) => {
+    setTogglingRepoId(repo.id);
+    setErrorMsg(null);
     try {
-      const res = await fetch(`/api/v1/github/repositories/${repo.id}/`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_featured: !repo.is_featured }),
-      });
-      if (res.ok) {
-        const updated = await res.json();
+      const updated = await apiClient<{ id: string; is_featured: boolean }>(
+        `/api/v1/github/repositories/${repo.id}/`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ is_featured: !repo.is_featured }),
+        }
+      );
+      if (updated) {
         setProfile((prev) => {
           if (!prev) return prev;
           const updatedRepos = prev.repositories.map((r) =>
-            r.id === repo.id ? { ...r, is_featured: updated.data.is_featured } : r
+            r.id === repo.id ? { ...r, is_featured: updated.is_featured } : r
           );
           return { ...prev, repositories: updatedRepos };
         });
         if (selectedRepo?.id === repo.id) {
-          setSelectedRepo((prev) => prev ? { ...prev, is_featured: updated.data.is_featured } : null);
+          setSelectedRepo((prev) =>
+            prev ? { ...prev, is_featured: updated.is_featured } : null
+          );
         }
       }
-    } catch (err) {
-      console.error("Failed to toggle featured status", err);
+    } catch (err: any) {
+      setErrorMsg(getApiErrorMessage(err, "Failed to update repository featured status."));
+    } finally {
+      setTogglingRepoId(null);
     }
   };
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <RefreshCw className="h-8 w-8 animate-spin text-blue-600" />
+      <div className="flex h-64 items-center justify-center" role="status" aria-live="polite">
+        <RefreshCw className="h-8 w-8 animate-spin text-primary" />
+        <span className="ml-2 text-sm text-muted-foreground">Loading GitHub portfolio...</span>
       </div>
     );
   }
@@ -178,34 +206,56 @@ export default function GitHubPortfolioPage() {
   return (
     <div className="space-y-6">
       {/* Top Header Banner */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">GitHub Portfolio & Code Analysis</h1>
-            <Badge variant="outline" className="border-blue-500/30 text-blue-600 bg-blue-50/50">
-              Phase 8 Complete
-            </Badge>
+            <h1 className="text-2xl font-bold tracking-tight">GitHub Portfolio &amp; Code Analysis</h1>
+            <Badge variant="outline">Live API Sync</Badge>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Deterministic repository analysis, role alignment scoring, and personalized build recommendations for {targetRole}.
+            Real public repository sync from GitHub REST API with deterministic role alignment scoring for {targetRole}.
           </p>
         </div>
 
         {/* Sync Controls */}
         <form onSubmit={handleSync} className="flex items-center gap-2">
+          <label htmlFor="github-username-input" className="sr-only">
+            GitHub username
+          </label>
           <input
+            id="github-username-input"
             type="text"
             placeholder="GitHub username"
             value={usernameInput}
             onChange={(e) => setUsernameInput(e.target.value)}
-            className="rounded-md border border-input bg-background px-3 py-1.5 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-md border border-input bg-background px-3 py-1.5 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
           <Button type="submit" disabled={syncing || !usernameInput.trim()} size="sm" className="gap-1.5">
             <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "Analyzing..." : profile ? "Resync Repos" : "Connect GitHub"}
+            {syncing ? "Syncing..." : profile ? "Resync Repos" : "Connect GitHub"}
           </Button>
         </form>
       </div>
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/30 dark:border-red-900 p-3.5 text-sm text-red-800 dark:text-red-300"
+        >
+          <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {statusMsg && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-green-300 bg-green-50 dark:bg-green-950/30 dark:border-green-900 p-3.5 text-sm text-green-800 dark:text-green-300"
+        >
+          <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0" />
+          <span>{statusMsg}</span>
+        </div>
+      )}
 
       {/* Profile Overview Card (If Connected) */}
       {profile ? (
@@ -251,7 +301,7 @@ export default function GitHubPortfolioPage() {
               {/* Relevance Metrics */}
               <div className="grid grid-cols-3 gap-4 text-center border-t md:border-t-0 md:border-l pt-4 md:pt-0 md:pl-6">
                 <div>
-                  <div className="text-2xl font-black text-blue-600">
+                  <div className="text-2xl font-black text-primary">
                     {profile.overall_relevance_score}%
                   </div>
                   <div className="text-xs text-muted-foreground font-medium">Role Relevance</div>
@@ -282,12 +332,12 @@ export default function GitHubPortfolioPage() {
       )}
 
       {/* Tabs Switcher */}
-      <div className="flex gap-2 border-b">
+      <div className="flex gap-2 border-b border-border overflow-x-auto">
         <button
           onClick={() => setActiveTab("repositories")}
-          className={`pb-2.5 px-3 text-sm font-semibold border-b-2 transition-colors ${
+          className={`pb-2.5 px-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
             activeTab === "repositories"
-              ? "border-blue-600 text-blue-600"
+              ? "border-primary text-primary"
               : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -298,9 +348,9 @@ export default function GitHubPortfolioPage() {
         </button>
         <button
           onClick={() => setActiveTab("recommendations")}
-          className={`pb-2.5 px-3 text-sm font-semibold border-b-2 transition-colors ${
+          className={`pb-2.5 px-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
             activeTab === "recommendations"
-              ? "border-blue-600 text-blue-600"
+              ? "border-primary text-primary"
               : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -345,7 +395,7 @@ export default function GitHubPortfolioPage() {
 
                       {/* Score Badge */}
                       <div className="text-right flex-shrink-0">
-                        <div className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                        <div className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20">
                           {repo.role_relevance_score}% Match
                         </div>
                       </div>
@@ -368,6 +418,7 @@ export default function GitHubPortfolioPage() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={togglingRepoId === repo.id}
                           className="h-7 text-xs gap-1"
                           onClick={(e) => {
                             e.stopPropagation();

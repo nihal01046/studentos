@@ -47,6 +47,11 @@ class VerifiedJob(TimeStampedModel, SoftDeleteModel):
         default=True,
         help_text="Strictly verified job posting from direct verified employers",
     )
+    is_demo = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Must be False for verified production jobs; True only for explicit dev demo data",
+    )
     source_url = models.URLField(max_length=255, blank=True)
     description = models.TextField()
     skills_required = models.ManyToManyField(Skill, related_name="jobs", blank=True)
