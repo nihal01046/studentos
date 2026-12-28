@@ -221,3 +221,70 @@ class InterviewTests(TestCase):
         self.client.force_authenticate(user=self.user_b)
         res = self.client.get(f"/api/v1/interviews/{session.id}/")
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_chatbot_analyzes_input_instead_of_predefined_praise(self):
+        """Weak/uncertain candidate input must NOT receive predefined 'Great explanation' replies."""
+        self.client.force_authenticate(user=self.user_a)
+        res_start = self.client.post("/api/v1/interviews/", {"interview_type": "technical"}, format="json")
+        self.assertEqual(res_start.status_code, status.HTTP_201_CREATED)
+        sid = res_start.json()["data"]["id"]
+
+        # Uncertain / brief answer
+        weak_reply = self.client.post(
+            f"/api/v1/interviews/{sid}/messages/",
+            {"content": "I don't know"},
+            format="json",
+        )
+        self.assertEqual(weak_reply.status_code, status.HTTP_201_CREATED)
+        weak_data = weak_reply.json()["data"]
+        self.assertNotIn("Great explanation", weak_data["content"])
+        self.assertNotIn("Good points on locking", weak_data["content"])
+        self.assertEqual(weak_data["analysis"]["quality"], "needs_detail")
+        self.assertIn("unsure", weak_data["content"].lower())
+
+        # Substantive answer referencing specific caching & trade-off concepts
+        strong_reply = self.client.post(
+            f"/api/v1/interviews/{sid}/messages/",
+            {
+                "content": (
+                    "I would use Redis caching with a 60s TTL to reduce read latency on PostgreSQL. "
+                    "Compared to querying SQL every request, Redis trades slight eventual consistency for "
+                    "lower database load, and I can invalidate keys on writes."
+                )
+            },
+            format="json",
+        )
+        self.assertEqual(strong_reply.status_code, status.HTTP_201_CREATED)
+        strong_data = strong_reply.json()["data"]
+        self.assertIn("redis", [c.lower() for c in strong_data["analysis"]["detected_concepts"]])
+        self.assertTrue(strong_data["analysis"]["has_tradeoffs"])
+        # Evaluator must penalize incomplete first turn and recognize second turn concepts
+        eval_res = self.client.post(f"/api/v1/interviews/{sid}/evaluate/", format="json")
+        self.assertEqual(eval_res.status_code, status.HTTP_200_OK)
+        self.assertIn("recommendations", eval_res.json()["data"])
+
+    def test_mentor_analyzes_skill_critiques_answer_and_persists_history(self):
+        """Mentor analyzes mentioned skills, critiques pasted answers, and persists chat history."""
+        self.client.force_authenticate(user=self.user_a)
+
+        # Ask about a specific skill + paste a draft explanation
+        res_skill = self.client.post(
+            "/api/v1/mentor/chat/",
+            {"message": "How should I learn Python and review my answer: I built a REST API with PostgreSQL indexing for lower latency because SQL scans were slow."},
+            format="json",
+        )
+        self.assertEqual(res_skill.status_code, status.HTTP_200_OK)
+        data = res_skill.json()["data"]
+        self.assertIn("Python Analysis", data["advice"])
+        self.assertIn("Input Analysis", data["advice"])
+        self.assertIn("postgres", data["advice"].lower())
+
+        # Persisted history returned on GET and cleared on DELETE
+        hist_res = self.client.get("/api/v1/mentor/chat/")
+        self.assertEqual(hist_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(hist_res.json()["data"]["messages"]), 2)
+
+        del_res = self.client.delete("/api/v1/mentor/chat/")
+        self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
+        hist_after = self.client.get("/api/v1/mentor/chat/")
+        self.assertEqual(hist_after.json()["data"]["messages"], [])

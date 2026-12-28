@@ -18,6 +18,7 @@ import {
   Check,
   X,
   Flame,
+  Unlink,
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -72,6 +73,19 @@ interface ProjectRecommendation {
   key_deliverables: string[];
 }
 
+interface OAuthLinkedSummary {
+  provider: string;
+  username: string;
+  avatar: string;
+  public_repos: number;
+  skills: string[];
+}
+
+interface OAuthConnectStatus {
+  connected: boolean;
+  profile: OAuthLinkedSummary | null;
+}
+
 function getApiErrorMessage(err: any, fallback: string): string {
   if (err?.error?.message) return err.error.message;
   if (err?.message) return err.message;
@@ -80,11 +94,14 @@ function getApiErrorMessage(err: any, fallback: string): string {
 
 export default function GitHubPortfolioPage() {
   const [profile, setProfile] = useState<GitHubProfile | null>(null);
+  const [oauthLink, setOauthLink] = useState<OAuthLinkedSummary | null>(null);
   const [recommendations, setRecommendations] = useState<ProjectRecommendation[]>([]);
   const [targetRole, setTargetRole] = useState<string>("Target Role");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [togglingRepoId, setTogglingRepoId] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [usernameInput, setUsernameInput] = useState("");
@@ -98,16 +115,19 @@ export default function GitHubPortfolioPage() {
   const loadInitial = async () => {
     setLoading(true);
     setErrorMsg(null);
-    const [profRes, recRes] = await Promise.allSettled([
+    const [profRes, recRes, oauthRes] = await Promise.allSettled([
       apiClient<GitHubProfile>("/api/v1/github/profile/"),
       apiClient<{ target_role?: string; recommendations?: ProjectRecommendation[] }>(
         "/api/v1/github/recommendations/"
       ),
+      apiClient<OAuthConnectStatus>("/api/connect/github/"),
     ]);
 
+    let hasSyncedUsername = false;
     if (profRes.status === "fulfilled") {
       const data = profRes.value;
       if (data && data.username) {
+        hasSyncedUsername = true;
         setProfile(data);
         setUsernameInput(data.username);
         if (data.repositories?.length > 0) {
@@ -120,11 +140,46 @@ export default function GitHubPortfolioPage() {
       setErrorMsg(getApiErrorMessage(profRes.reason, "Failed to load GitHub profile."));
     }
 
+    if (oauthRes.status === "fulfilled" && oauthRes.value?.connected && oauthRes.value?.profile) {
+      setOauthLink(oauthRes.value.profile);
+      if (!hasSyncedUsername && oauthRes.value.profile.username) {
+        setUsernameInput(oauthRes.value.profile.username);
+      }
+    } else {
+      setOauthLink(null);
+    }
+
     if (recRes.status === "fulfilled") {
       setTargetRole(recRes.value.target_role || "Target Role");
       setRecommendations(recRes.value.recommendations || []);
     }
     setLoading(false);
+  };
+
+  const handleRemoveAccount = async () => {
+    if (!profile && !oauthLink) return;
+    setRemoving(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const ops: Promise<unknown>[] = [];
+      if (profile) {
+        ops.push(apiClient("/api/v1/github/profile/", { method: "DELETE" }));
+      }
+      if (oauthLink) {
+        ops.push(apiClient("/api/connect/github/", { method: "DELETE" }));
+      }
+      await Promise.all(ops);
+      setProfile(null);
+      setOauthLink(null);
+      setSelectedRepo(null);
+      setUsernameInput("");
+      setStatusMsg("Removed connected GitHub account and cleared synced data.");
+    } catch (err: any) {
+      setErrorMsg(getApiErrorMessage(err, "Failed to remove connected GitHub account."));
+    } finally {
+      setRemoving(false);
+    }
   };
 
   const handleSync = async (e?: React.FormEvent) => {
@@ -143,7 +198,10 @@ export default function GitHubPortfolioPage() {
         method: "POST",
         body: JSON.stringify({ username: cleaned }),
       });
-      setProfile(synced);
+      if (synced) {
+        setAvatarError(false);
+        setProfile(synced);
+      }
       setSelectedRepo(synced?.repositories?.[0] || null);
       setStatusMsg(
         synced?.repositories?.length
@@ -218,23 +276,31 @@ export default function GitHubPortfolioPage() {
         </div>
 
         {/* Sync Controls */}
-        <form onSubmit={handleSync} className="flex items-center gap-2">
-          <label htmlFor="github-username-input" className="sr-only">
-            GitHub username
-          </label>
-          <input
-            id="github-username-input"
-            type="text"
-            placeholder="GitHub username"
-            value={usernameInput}
-            onChange={(e) => setUsernameInput(e.target.value)}
-            className="rounded-md border border-input bg-background px-3 py-1.5 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          />
-          <Button type="submit" disabled={syncing || !usernameInput.trim()} size="sm" className="gap-1.5">
-            <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "Syncing..." : profile ? "Resync Repos" : "Connect GitHub"}
-          </Button>
-        </form>
+        <div className="flex flex-wrap items-center gap-2">
+          <form onSubmit={handleSync} className="flex items-center gap-2">
+            <label htmlFor="github-username-input" className="sr-only">
+              GitHub username
+            </label>
+            <input
+              id="github-username-input"
+              type="text"
+              placeholder="GitHub username"
+              value={usernameInput}
+              onChange={(e) => setUsernameInput(e.target.value)}
+              className="rounded-md border border-input bg-background px-3 py-1.5 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            />
+            <Button type="submit" disabled={syncing || !usernameInput.trim()} size="sm" className="gap-1.5">
+              <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "Syncing..." : profile ? "Resync Repos" : "Connect GitHub"}
+            </Button>
+          </form>
+          <a
+            href="/settings#connected-accounts"
+            className="text-xs font-medium text-primary hover:underline px-2 py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            OAuth &amp; Privacy Settings
+          </a>
+        </div>
       </div>
 
       {errorMsg && (
@@ -264,11 +330,18 @@ export default function GitHubPortfolioPage() {
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="flex items-center gap-4">
                 <div className="relative">
-                  <img
-                    src={profile.avatar_url || `https://avatars.githubusercontent.com/${profile.username}`}
-                    alt={profile.username}
-                    className="h-16 w-16 rounded-full border-2 border-primary/20 object-cover"
-                  />
+                  {!avatarError && (profile.avatar_url || profile.username) ? (
+                    <img
+                      src={profile.avatar_url || `https://avatars.githubusercontent.com/${profile.username}`}
+                      alt={`GitHub avatar for ${profile.username}`}
+                      onError={() => setAvatarError(true)}
+                      className="h-16 w-16 rounded-full border-2 border-primary/20 object-cover"
+                    />
+                  ) : (
+                    <div className="h-16 w-16 rounded-full border-2 border-primary/20 bg-muted flex items-center justify-center">
+                      <Github className="h-7 w-7 text-foreground" />
+                    </div>
+                  )}
                   <div className="absolute -bottom-1 -right-1 rounded-full bg-emerald-500 p-1 text-white">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                   </div>
@@ -298,25 +371,98 @@ export default function GitHubPortfolioPage() {
                 </div>
               </div>
 
-              {/* Relevance Metrics */}
-              <div className="grid grid-cols-3 gap-4 text-center border-t md:border-t-0 md:border-l pt-4 md:pt-0 md:pl-6">
-                <div>
-                  <div className="text-2xl font-black text-primary">
-                    {profile.overall_relevance_score}%
+              {/* Relevance Metrics & Actions */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t md:border-t-0 md:border-l pt-4 md:pt-0 md:pl-6">
+                <div className="grid grid-cols-3 gap-4 text-center">
+                  <div>
+                    <div className="text-2xl font-black text-primary">
+                      {profile.overall_relevance_score}%
+                    </div>
+                    <div className="text-xs text-muted-foreground font-medium">Role Relevance</div>
                   </div>
-                  <div className="text-xs text-muted-foreground font-medium">Role Relevance</div>
-                </div>
-                <div>
-                  <div className="text-2xl font-bold">{profile.public_repos_count}</div>
-                  <div className="text-xs text-muted-foreground">Repositories</div>
-                </div>
-                <div>
-                  <div className="text-2xl font-bold flex items-center justify-center gap-1 text-amber-500">
-                    <Star className="h-4 w-4 fill-amber-500" />
-                    {profile.total_stars_count}
+                  <div>
+                    <div className="text-2xl font-bold">{profile.public_repos_count}</div>
+                    <div className="text-xs text-muted-foreground">Repositories</div>
                   </div>
-                  <div className="text-xs text-muted-foreground">Stars Earned</div>
+                  <div>
+                    <div className="text-2xl font-bold flex items-center justify-center gap-1 text-amber-500">
+                      <Star className="h-4 w-4 fill-amber-500" />
+                      {profile.total_stars_count}
+                    </div>
+                    <div className="text-xs text-muted-foreground">Stars Earned</div>
+                  </div>
                 </div>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  onClick={handleRemoveAccount}
+                  isLoading={removing}
+                  aria-label="Remove connected GitHub account"
+                  className="shrink-0"
+                >
+                  <Unlink className="h-3.5 w-3.5" />
+                  Remove Account
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : oauthLink ? (
+        <Card className="bg-gradient-to-r from-card to-blue-50/20 border-border">
+          <CardContent className="pt-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="flex items-center gap-4">
+                <img
+                  src={oauthLink.avatar || `https://avatars.githubusercontent.com/${oauthLink.username}`}
+                  alt={`GitHub avatar for ${oauthLink.username}`}
+                  className="h-14 w-14 rounded-full border-2 border-primary/20 object-cover shrink-0"
+                />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-bold">@{oauthLink.username}</h2>
+                    <Badge variant="outline" className="gap-1 text-xs">
+                      <CheckCircle2 className="h-3 w-3 text-green-700 dark:text-green-400" />
+                      OAuth Connected
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {oauthLink.public_repos} public{" "}
+                    {oauthLink.public_repos === 1 ? "repository" : "repositories"} · Click Resync Repos above or below to run full repository scoring.
+                  </p>
+                  {oauthLink.skills.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {oauthLink.skills.map((slug) => (
+                        <Badge key={slug} variant="secondary" className="text-xs">
+                          {slug}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleSync()}
+                  disabled={syncing || removing}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+                  {syncing ? "Syncing..." : "Sync Repos Now"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  onClick={handleRemoveAccount}
+                  isLoading={removing}
+                  aria-label="Remove connected GitHub account"
+                >
+                  <Unlink className="h-3.5 w-3.5" />
+                  Remove Account
+                </Button>
               </div>
             </div>
           </CardContent>

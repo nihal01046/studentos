@@ -3,6 +3,8 @@ from django.db import models
 from django.utils import timezone
 from apps.students.models import StudentProfile
 
+from .social_models import ConsentRecord, LinkedProfile  # noqa: F401
+
 
 class GitHubProfile(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

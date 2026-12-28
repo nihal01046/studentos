@@ -47,6 +47,15 @@ async function main() {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
 
+  // Fulfill external GitHub CDN avatar requests cleanly when tests run inside an offline sandbox
+  await page.route('https://avatars.githubusercontent.com/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>',
+    })
+  );
+
   const consoleErrors = [];
   const pageErrors = [];
   const unexpected500s = [];
@@ -176,7 +185,57 @@ async function main() {
 
     // 5. Roadmap & Academics
     await page.goto(`${FRONTEND}/roadmap`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=Written Study Notes:', { timeout: 10000 });
+    const roadmapText = await page.innerText('body');
+    const roadmapLower = roadmapText.toLowerCase();
+    assert(!roadmapLower.includes('to finish'), 'Roadmap should not show expected finish time estimates');
+    assert(!roadmapLower.includes('remaining hrs'), 'Roadmap should not show remaining hours estimate');
+    assert(!roadmapLower.includes('total workload'), 'Roadmap should not show workload time card');
+    assert(!roadmapLower.includes('target timeline'), 'Roadmap should not show timeline estimate card');
+    assert(!roadmapLower.includes('guided study steps'), 'Roadmap should not show Guided Study Steps');
+    assert(roadmapLower.includes('syllabus notes progression'), 'Roadmap missing structured Syllabus Notes Progression');
+    assert(roadmapLower.includes('key study notes'), 'Roadmap missing Key Study Notes');
+    assert(roadmapLower.includes('practice project'), 'Roadmap missing Practice Project');
+    assert(!roadmapLower.includes('youtube'), 'Roadmap should use study notes, not video links');
+
+    // Toggle Written Study Notes stage completion + Milestone Mark Completed / Reopen + Q&A self-check
+    const markStageBtn = page.locator('button[role="checkbox"]:has-text("Mark Done")').first();
+    await markStageBtn.waitFor({ timeout: 5000 });
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/roadmap/tasks/') && r.request().method() === 'POST' && r.status() !== 308),
+      markStageBtn.click(),
+    ]);
+    await page.waitForSelector('text=1/4 sections', { timeout: 10000 });
+
+    const markCompletedBtn = page.locator('button:has-text("Mark Completed")').first();
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/roadmap/milestones/') && r.request().method() === 'POST' && r.status() !== 308),
+      markCompletedBtn.click(),
+    ]);
+    await page.waitForSelector('text=4/4 sections (100%)', { timeout: 10000 });
+    await page.waitForSelector('button:has-text("Reopen")', { timeout: 5000 });
+
+    const showAnsBtn = page.locator('button:has-text("Show answer")').first();
+    if (await showAnsBtn.count()) {
+      await showAnsBtn.click();
+      await page.waitForSelector('button:has-text("Hide answer")', { timeout: 5000 });
+    }
+    await page.click('button:has-text("Browse All 61 Skill Notes")');
+    await page.waitForSelector('#notes-library-search', { timeout: 10000 });
+    await page.fill('#notes-library-search', 'Docker');
+    await page.locator('section[aria-labelledby="study-notes-library-heading"] button:has-text("Docker")').first().click();
+    await page.waitForSelector('text=Containerise an app and its database.', { timeout: 10000 });
     await checkResponsiveNoOverflow(page, '/roadmap', report);
+    report.push('Roadmap written study notes progress + milestone completion + 61-skill library: PASS');
+
+    // Verify Career Roadmap progress synced directly into /skills (Skills & Gaps)
+    await page.goto(`${FRONTEND}/skills`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=Career Roadmap Sync:', { timeout: 10000 });
+    await page.click('button:has-text("Skill Gaps Matrix")');
+    await page.waitForSelector('text=Roadmap Progress', { timeout: 5000 });
+    await page.waitForSelector('text=Completed (4/4)', { timeout: 10000 });
+    await checkResponsiveNoOverflow(page, '/skills', report);
+    report.push('Skills & Gaps synced with Career Roadmap completion: PASS');
 
     await page.goto(`${FRONTEND}/academics`, { waitUntil: 'networkidle' });
     await page.click('button:has-text("Add Subject")');
@@ -234,11 +293,44 @@ async function main() {
     await checkResponsiveNoOverflow(page, '/jobs', report);
     report.push('Jobs Honest Empty State: PASS');
 
-    // 8. Interview, DSA (Honest Judge Unavailable), Deterministic Mentor
+    // 8. Interview (Input Analysis + No Predefined Praise), DSA (Honest Judge Unavailable), Mentor
     await page.goto(`${FRONTEND}/interview`, { waitUntil: 'networkidle' });
     const intText = await page.innerText('body');
     assert(intText.toUpperCase().includes('DETERMINISTIC MODE'), 'Expected visible Deterministic Mode badge on /interview');
     assert(!intText.includes('38ms'), 'Found fake 38ms claim on /interview');
+
+    // Start a Mock Interview session and verify input analysis rejects canned praise on "I don't know"
+    await page.click('button:has-text("Start Session")');
+    await page.waitForSelector('#interview-answer-input', { timeout: 10000 });
+    await page.fill('#interview-answer-input', "I don't know");
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/messages') && r.request().method() === 'POST' && r.status() !== 308),
+      page.click('button:has-text("Send")'),
+    ]);
+    await page.waitForSelector('text=Needs Concrete Detail', { timeout: 10000 });
+    const afterWeak = await page.innerText('body');
+    assert(!afterWeak.includes('Great explanation'), 'Simulator should NOT return predefined Great explanation on weak input');
+
+    // Send a substantive answer and verify detected concepts appear
+    await page.fill(
+      '#interview-answer-input',
+      'I would use Redis caching with a 60s TTL to reduce SQL read latency compared to querying PostgreSQL on every API request, and invalidate cache keys on writes.'
+    );
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/messages') && r.request().method() === 'POST' && r.status() !== 308),
+      page.click('button:has-text("Send")'),
+    ]);
+    await page.waitForSelector('text=Strong Depth', { timeout: 10000 });
+
+    // Switch to Mentor (Analyzer), send a skill query, and verify persisted analysis response
+    await page.click('button:has-text("Mentor (Analyzer)")');
+    await page.waitForSelector('#mentor-query-input', { timeout: 5000 });
+    await page.fill('#mentor-query-input', 'How should I learn Docker for my backend role?');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/mentor/chat') && r.request().method() === 'POST' && r.status() !== 308),
+      page.click('button:has-text("Ask Mentor")'),
+    ]);
+    await page.waitForSelector('text=Docker Analysis:', { timeout: 10000 });
 
     await page.click('button:has-text("DSA Track")');
     await page.waitForSelector('text=Pair Target Sum', { timeout: 10000 });
@@ -252,7 +344,7 @@ async function main() {
       await page.waitForSelector('text=Judge Execution Unavailable', { timeout: 5000 });
     }
     await checkResponsiveNoOverflow(page, '/interview', report);
-    report.push('Interview Deterministic Mode & Honest DSA Judge: PASS');
+    report.push('Interview Input Analysis + Analyzer Mentor + Honest DSA Judge: PASS');
 
     // 9. GitHub: Verify POST sync sends CSRF (no 403 CSRF error) and fails honestly without fake repos
     await page.goto(`${FRONTEND}/github`, { waitUntil: 'networkidle' });
@@ -263,8 +355,47 @@ async function main() {
     ]);
     assert.equal(ghRes.status(), 400, `Expected 400 VALIDATION_ERROR (not 403 CSRF) on invalid GitHub username, got ${ghRes.status()}`);
     await page.waitForSelector('[role="alert"]', { timeout: 5000 });
+
+    // Sync explicit repository payload via API client in session and verify Remove Account button appears & clears it
+    const syncRes = await page.evaluate(async () => {
+      const csrf = (await (await fetch('/api/v1/auth/csrf/', { credentials: 'same-origin' })).json()).data.csrfToken;
+      const r = await fetch('/api/v1/github/sync/', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({
+          username: 'octocat',
+          repositories: [
+            {
+              name: 'portfolio-api',
+              full_name: 'octocat/portfolio-api',
+              html_url: 'https://github.com/octocat/portfolio-api',
+              description: 'Backend API built with Django and PostgreSQL',
+              language: 'Python',
+              stars_count: 5,
+              forks_count: 1,
+              has_readme: true,
+              has_tests: true,
+              commit_count: 12,
+              topics: ['python', 'django'],
+            },
+          ],
+        }),
+      });
+      return r.status;
+    });
+    assert.equal(syncRes, 200, `Expected 200 on explicit GitHub sync, got ${syncRes}`);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('button:has-text("Remove Account")');
+    const [rmRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/github/profile') && r.status() !== 308 && r.request().method() === 'DELETE'),
+      page.click('button:has-text("Remove Account")'),
+    ]);
+    assert.equal(rmRes.status(), 200, `Expected 200 on DELETE /api/v1/github/profile/, got ${rmRes.status()}`);
+    await page.waitForSelector('text=No GitHub Portfolio Connected');
+
     await checkResponsiveNoOverflow(page, '/github', report);
-    report.push('GitHub CSRF + No Fake Repo Fallback: PASS');
+    report.push('GitHub CSRF + No Fake Repo Fallback + Remove Account Button: PASS');
 
     // 10. Analytics: Verify Log Study Session works via session+CSRF (no 403)
     await page.goto(`${FRONTEND}/analytics`, { waitUntil: 'networkidle' });
@@ -313,7 +444,58 @@ async function main() {
     await page.goto(`${FRONTEND}/settings`, { waitUntil: 'networkidle' });
     const settingsText = await page.innerText('body');
     assert(settingsText.toLowerCase().includes('student'), 'Expected read-only student role on /settings');
+    assert(settingsText.includes('Connected Accounts & Privacy'), 'Expected Connected Accounts & Privacy section on /settings');
+
+    // Open GitHub OAuth DPDP Privacy Notice dialog, verify notice & Escape close
+    const [noticeRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/connect/github/start') && r.status() !== 308 && r.request().method() === 'GET'),
+      page.click('button:has-text("Connect GitHub...")'),
+    ]);
+    assert.equal(noticeRes.status(), 200, `Expected 200 on GET /api/connect/github/start/, got ${noticeRes.status()}`);
+    const noticeJson = await noticeRes.json();
+    await page.waitForSelector('#github-consent-title');
+    const modalText = await page.innerText('[role="dialog"]');
+    assert(modalText.includes('Data Protection Board of India'), 'Expected DPDP notice choices in dialog');
+    assert(modalText.includes('aged 18 or over'), 'Expected age 18+ confirmation checkbox in dialog');
+
+    if (noticeJson?.data?.configured) {
+      const checkboxes = page.locator('[role="dialog"] input[type="checkbox"]');
+      await checkboxes.nth(0).check();
+      await checkboxes.nth(1).check();
+      const continueDisabled = await page.locator('[role="dialog"] button:has-text("Continue to GitHub")').isDisabled();
+      assert.equal(continueDisabled, false, 'Expected Continue to GitHub button enabled after ticking both checkboxes');
+      const oauthStartCheck = await page.evaluate(async (version) => {
+        const csrfRes = await fetch('/api/v1/auth/csrf/', { credentials: 'same-origin' });
+        const csrf = (await csrfRes.json()).data.csrfToken;
+        const r = await fetch('/api/connect/github/start/', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+          body: JSON.stringify({ agreed: true, is_adult: true, version }),
+        });
+        return { status: r.status, body: await r.json() };
+      }, noticeJson.data.version);
+      assert.equal(oauthStartCheck.status, 200, `Expected 200 on POST /api/connect/github/start/, got ${oauthStartCheck.status}`);
+      assert(
+        oauthStartCheck.body?.data?.url?.startsWith('https://github.com/login/oauth/authorize?'),
+        `Expected real GitHub OAuth authorize URL, got ${oauthStartCheck.body?.data?.url}`
+      );
+    }
+
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#github-consent-title', { state: 'detached' });
     await checkResponsiveNoOverflow(page, '/settings', report);
+    report.push('Settings Connected Accounts Privacy Notice & Escape Close: PASS');
+
+    // 13. OAuth Callback Route (/connect/github) honest state validation & responsiveness
+    const [cbRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/connect/github') && !r.url().includes('/start') && r.status() !== 308 && r.request().method() === 'POST'),
+      page.goto(`${FRONTEND}/connect/github?code=sample&state=invalid-state`, { waitUntil: 'networkidle' }),
+    ]);
+    assert.equal(cbRes.status(), 400, `Expected 400 on invalid OAuth state (not 403 CSRF or 500), got ${cbRes.status()}`);
+    await page.waitForSelector('[role="alert"]');
+    await checkResponsiveNoOverflow(page, '/connect/github', report);
+    report.push('OAuth Callback Route (/connect/github) CSRF & Error Handling: PASS');
 
     assert.equal(pageErrors.length, 0, `Uncaught page errors: ${pageErrors.join(' | ')}`);
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join(' | ')}`);

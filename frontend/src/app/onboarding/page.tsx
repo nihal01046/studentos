@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -60,6 +60,7 @@ export default function OnboardingPage() {
 
   const [activeStep, setActiveStep] = useState<number>(1);
   const [initializedStep, setInitializedStep] = useState(false);
+  const lastHydratedStepRef = useRef<number | null>(null);
   const [stepData, setStepData] = useState<Record<string, any>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [collegeQuery, setCollegeQuery] = useState("");
@@ -82,7 +83,10 @@ export default function OnboardingPage() {
   }, [onboarding, initializedStep]);
 
   useEffect(() => {
-    if (!onboarding) return;
+    if (!onboarding || !initializedStep) return;
+    if (lastHydratedStepRef.current === activeStep) return;
+    lastHydratedStepRef.current = activeStep;
+
     const meta = onboarding.steps.find((s) => s.number === activeStep);
     if (!meta) return;
     const saved = onboarding.onboarding_data?.[meta.key];

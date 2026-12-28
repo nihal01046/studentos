@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
 import {
@@ -13,7 +14,34 @@ import {
   Save,
   HelpCircle,
   Trash2,
+  BookOpen,
 } from "lucide-react";
+
+const PROVENANCE_CONFIDENCE: Record<string, number> = {
+  self: 0.85,
+  project: 0.9,
+  certificate: 0.95,
+  github: 0.95,
+  quiz: 1.0,
+};
+
+interface RoadmapMilestoneSummary {
+  id: string;
+  title: string;
+  skill_name: string;
+  skill_slug?: string | null;
+  status: "pending" | "in_progress" | "completed";
+  completed_stages?: number;
+  total_stages?: number;
+  progress_percent?: number;
+}
+
+interface RoadmapSummary {
+  id: string;
+  title: string;
+  role_title: string;
+  milestones: RoadmapMilestoneSummary[];
+}
 
 interface SkillItem {
   id: string | number;
@@ -146,6 +174,22 @@ export default function SkillsPage() {
     queryKey: ["readiness"],
     queryFn: () => apiClient<ReadinessData>("/api/v1/readiness/"),
   });
+
+  const { data: roadmap } = useQuery<RoadmapSummary>({
+    queryKey: ["roadmap"],
+    queryFn: () => apiClient<RoadmapSummary>("/api/v1/roadmap/"),
+  });
+
+  const roadmapMilestones = roadmap?.milestones ?? [];
+  const milestoneBySkillSlug = new Map<string, RoadmapMilestoneSummary>();
+  for (const m of roadmapMilestones) {
+    if (m.skill_slug) {
+      milestoneBySkillSlug.set(m.skill_slug, m);
+    }
+  }
+  const completedRoadmapMilestones = roadmapMilestones.filter(
+    (m) => m.status === "completed"
+  ).length;
 
   // Local state for skill edits and quick-add form
   const [editSkills, setEditSkills] = useState<
@@ -368,6 +412,27 @@ export default function SkillsPage() {
         </div>
       )}
 
+      {roadmapMilestones.length > 0 && (
+        <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-foreground min-w-0">
+            <BookOpen className="w-4 h-4 shrink-0 text-[#4338CA] dark:text-[#A5B4FC]" aria-hidden="true" />
+            <span>
+              Career Roadmap Sync:{" "}
+              <strong>
+                {completedRoadmapMilestones}/{roadmapMilestones.length}
+              </strong>{" "}
+              milestones completed &bull; Study-note progress updates your skills &amp; gaps automatically.
+            </span>
+          </div>
+          <Link
+            href="/roadmap"
+            className="text-xs font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA] rounded px-1"
+          >
+            Open Career Roadmap
+          </Link>
+        </div>
+      )}
+
       {/* TAB 1: MY SKILLS */}
       {activeTab === "skills" && (
         <div className="space-y-6">
@@ -397,8 +462,9 @@ export default function SkillsPage() {
                 {mySkills.map((s) => {
                   const currentLevel = editSkills[s.skill.slug]?.level ?? s.level;
                   const currentProv = editSkills[s.skill.slug]?.provenance ?? s.provenance;
-                  const discount = currentProv === "self" ? 0.85 : 1.0;
+                  const discount = PROVENANCE_CONFIDENCE[currentProv] ?? 0.85;
                   const effective = Math.round(currentLevel * discount);
+                  const linkedMilestone = milestoneBySkillSlug.get(s.skill.slug);
 
                   return (
                     <div
@@ -415,9 +481,9 @@ export default function SkillsPage() {
                         <div className="flex items-center gap-2">
                           <div className="text-right">
                             <span className="text-xs font-bold text-foreground">{currentLevel}%</span>
-                            {currentProv === "self" && (
+                            {discount < 1.0 && (
                               <span className="text-[10px] text-muted-foreground block">
-                                Eff: {effective}% (85% disc.)
+                                Eff: {effective}% ({Math.round(discount * 100)}% {currentProv})
                               </span>
                             )}
                           </div>
@@ -474,6 +540,39 @@ export default function SkillsPage() {
                         </div>
                         <span>0% = None &bull; 100% = Expert</span>
                       </div>
+
+                      {linkedMilestone && (
+                        <div className="mt-2.5 pt-2 border-t border-border/60 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-muted-foreground">
+                            Roadmap Progress:{" "}
+                            <strong
+                              className={
+                                linkedMilestone.status === "completed"
+                                  ? "text-[#166534] dark:text-[#4ADE80]"
+                                  : "text-[#4338CA] dark:text-[#A5B4FC]"
+                              }
+                            >
+                              {linkedMilestone.status === "completed"
+                                ? "Completed"
+                                : linkedMilestone.status === "in_progress"
+                                ? "In Progress"
+                                : "Pending"}
+                            </strong>
+                            {linkedMilestone.total_stages ? (
+                              <>
+                                {" "}
+                                ({linkedMilestone.completed_stages ?? 0}/{linkedMilestone.total_stages} sections)
+                              </>
+                            ) : null}
+                          </span>
+                          <Link
+                            href="/roadmap"
+                            className="font-semibold text-[#4338CA] dark:text-[#A5B4FC] hover:underline"
+                          >
+                            View Notes
+                          </Link>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -690,6 +789,7 @@ export default function SkillsPage() {
                     <th className="py-2.5 px-4">Gap</th>
                     <th className="py-2.5 px-4">Priority</th>
                     <th className="py-2.5 px-4">Match Gain</th>
+                    <th className="py-2.5 px-4">Roadmap Progress</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -705,6 +805,7 @@ export default function SkillsPage() {
                           : g.priority === "low"
                           ? "text-blue-500 bg-blue-500/10"
                           : "text-emerald-500 bg-emerald-500/10";
+                      const linkedMilestone = milestoneBySkillSlug.get(g.slug);
 
                       return (
                         <tr key={g.slug} className="hover:bg-muted/20 transition-colors">
@@ -738,12 +839,32 @@ export default function SkillsPage() {
                           <td className="py-3 px-4 font-mono font-medium text-foreground">
                             +{g.match_gain}%
                           </td>
+                          <td className="py-3 px-4">
+                            {linkedMilestone ? (
+                              <Link
+                                href="/roadmap"
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
+                                  linkedMilestone.status === "completed"
+                                    ? "border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-950/40 text-[#166534] dark:text-[#4ADE80]"
+                                    : linkedMilestone.status === "in_progress"
+                                    ? "border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-[#4338CA] dark:text-[#A5B4FC]"
+                                    : "border-border bg-muted text-muted-foreground"
+                                }`}
+                              >
+                                {linkedMilestone.status === "completed"
+                                  ? `Completed (${linkedMilestone.completed_stages ?? 4}/${linkedMilestone.total_stages ?? 4})`
+                                  : `${linkedMilestone.completed_stages ?? 0}/${linkedMilestone.total_stages ?? 4} notes (${linkedMilestone.progress_percent ?? 0}%)`}
+                              </Link>
+                            ) : (
+                              <span className="text-muted-foreground">Not in active roadmap</span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })
                   ) : (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-muted-foreground">
+                      <td colSpan={7} className="py-8 text-center text-muted-foreground">
                         Select a career role to display its required skill matrix.
                       </td>
                     </tr>

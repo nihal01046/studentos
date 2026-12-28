@@ -13,6 +13,12 @@ from rest_framework.test import APIClient
 from apps.careers.models import CareerGoal, JobRole, JobRoleSkill, Skill, StudentSkill
 from apps.roadmap.generator import generate_roadmap_for_profile, get_daily_actions, handle_task_event
 from apps.roadmap.models import Roadmap, RoadmapMilestone, RoadmapTask, TaskEvent
+from apps.roadmap.study_notes import (
+    STUDY_NOTE_CATEGORIES,
+    STUDY_NOTES_DATA,
+    get_study_notes_for_skill,
+    list_study_notes,
+)
 from apps.students.models import StudentProfile
 
 User = get_user_model()
@@ -137,3 +143,138 @@ class RoadmapTests(TestCase):
         url = f"/api/v1/roadmap/tasks/{task_a.id}/event/"
         res = self.client.post(url, {"event_type": "complete"}, format="json")
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_curated_study_notes_coverage_and_no_videos(self):
+        """All 61 catalog skills have structured written study notes and zero video references."""
+        self.assertEqual(len(STUDY_NOTES_DATA), 61)
+        seen_slugs = set()
+        for entry in STUDY_NOTES_DATA:
+            seen_slugs.add(entry["slug"])
+            self.assertIn(entry["category"], STUDY_NOTE_CATEGORIES)
+            self.assertTrue(entry["overview"])
+            self.assertTrue(entry["roadmap"]["beginner"])
+            self.assertTrue(entry["roadmap"]["intermediate"])
+            self.assertTrue(entry["roadmap"]["advanced"])
+            self.assertTrue(entry["key_notes"])
+            self.assertTrue(entry["practice_project"])
+            self.assertGreaterEqual(len(entry["interview_questions"]), 1)
+            serialized = str(entry).lower()
+            self.assertNotIn("youtube", serialized)
+            self.assertNotIn("youtu.be", serialized)
+        self.assertEqual(len(seen_slugs), 61)
+
+    def test_roadmap_api_includes_study_notes_without_time_estimates(self):
+        """GET /api/v1/roadmap/ and /roadmap/notes/ expose study notes without skill time estimates."""
+        # Unauthenticated rejected
+        unauth_res = self.client.get("/api/v1/roadmap/notes/")
+        self.assertEqual(unauth_res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.force_authenticate(user=self.user_a)
+        res = self.client.get("/api/v1/roadmap/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        payload = res.data
+        self.assertNotIn("total_remaining_hours", payload)
+        self.assertNotIn("total_estimated_days", payload)
+        self.assertGreater(len(payload["milestones"]), 0)
+
+        first = payload["milestones"][0]
+        self.assertEqual(first["skill_slug"], "python")
+        self.assertNotIn("estimated_hours", first)
+        self.assertNotIn("remaining_hours", first)
+        self.assertNotIn("estimated_days", first)
+        self.assertNotIn("time_breakdown", first)
+        self.assertIsNotNone(first["study_notes"])
+        self.assertEqual(first["study_notes"]["slug"], "python")
+        self.assertTrue(first["tasks"][0]["title"].startswith("Read Beginner Study Notes"))
+
+        # Notes catalog filter + single note detail
+        notes_res = self.client.get("/api/v1/roadmap/notes/?category=Languages&q=python")
+        self.assertEqual(notes_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(notes_res.data["total"], 1)
+        self.assertEqual(notes_res.data["notes"][0]["slug"], "python")
+
+        detail_res = self.client.get("/api/v1/roadmap/notes/python/")
+        self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_res.data["student_progress"]["required_level"], 80)
+        self.assertNotIn("estimated_hours", detail_res.data["student_progress"])
+        self.assertNotIn("estimated_days", detail_res.data["student_progress"])
+
+        not_found_res = self.client.get("/api/v1/roadmap/notes/unknown-skill-xyz/")
+        self.assertEqual(not_found_res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_milestone_direct_completion_reopen_and_isolation(self):
+        """Milestones & Study Notes stages track progress, complete skills, reopen cleanly, and isolate users."""
+        roadmap = generate_roadmap_for_profile(self.profile_a)
+        milestone = roadmap.milestones.order_by("order").first()
+
+        # Cross-user 404 isolation
+        self.client.force_authenticate(user=self.user_b)
+        cross_res = self.client.post(
+            f"/api/v1/roadmap/milestones/{milestone.id}/event/",
+            {"action": "complete"},
+            format="json",
+        )
+        self.assertEqual(cross_res.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Authenticated user checks serialized stages & completes 1 stage
+        self.client.force_authenticate(user=self.user_a)
+        rm_res = self.client.get("/api/v1/roadmap/")
+        self.assertEqual(rm_res.status_code, status.HTTP_200_OK)
+        m_data = rm_res.data["milestones"][0]
+        self.assertEqual(m_data["total_stages"], 4)
+        self.assertEqual(m_data["completed_stages"], 0)
+        self.assertEqual(m_data["progress_percent"], 0)
+        self.assertEqual(
+            [s["stage_key"] for s in m_data["stages"]],
+            ["beginner", "intermediate", "advanced", "practice_project"],
+        )
+
+        # Complete Beginner stage
+        first_stage_id = m_data["stages"][0]["task_id"]
+        stage_res = self.client.post(
+            f"/api/v1/roadmap/tasks/{first_stage_id}/event/",
+            {"event_type": "complete"},
+            format="json",
+        )
+        self.assertEqual(stage_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(stage_res.data["status"], "completed")
+
+        # Mark entire milestone completed -> all 4 tasks become completed and StudentSkill meets target in Skills & Gaps
+        complete_ms_res = self.client.post(
+            f"/api/v1/roadmap/milestones/{milestone.id}/event/",
+            {"action": "complete"},
+            format="json",
+        )
+        self.assertEqual(complete_ms_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(complete_ms_res.data["status"], "completed")
+
+        std_skill = StudentSkill.objects.get(profile=self.profile_a, skill=milestone.skill)
+        level_after_complete = std_skill.level
+        self.assertEqual(level_after_complete, 89)  # 89 * 0.90 = 80.1 >= target_level 80
+
+        gaps_res = self.client.get("/api/v1/careers/gaps/")
+        self.assertEqual(gaps_res.status_code, status.HTTP_200_OK)
+        py_gap = next(g for g in gaps_res.data["gaps"] if g["slug"] == "python")
+        self.assertEqual(py_gap["gap_points"], 0.0)
+        self.assertEqual(py_gap["priority"], "none")
+        self.assertEqual(py_gap["status"], "strong")
+
+        # Reopen milestone -> status becomes pending, StudentSkill reverts cleanly, and re-completing restores 89
+        reopen_res = self.client.post(
+            f"/api/v1/roadmap/milestones/{milestone.id}/event/",
+            {"action": "reopen"},
+            format="json",
+        )
+        self.assertEqual(reopen_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(reopen_res.data["status"], "pending")
+        std_skill.refresh_from_db()
+        self.assertEqual(std_skill.level, 0)
+
+        recomplete_res = self.client.post(
+            f"/api/v1/roadmap/milestones/{milestone.id}/event/",
+            {"action": "complete"},
+            format="json",
+        )
+        self.assertEqual(recomplete_res.status_code, status.HTTP_200_OK)
+        std_skill.refresh_from_db()
+        self.assertEqual(std_skill.level, level_after_complete)

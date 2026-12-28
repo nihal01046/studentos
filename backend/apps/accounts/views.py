@@ -280,6 +280,9 @@ class AccountDeleteView(APIView):
 
         user = request.user
 
+        from apps.github_portfolio.social_views import remove_link
+
+        remove_link(user)
         user.anonymize_and_delete()
         revoke_user_sessions(user)
         logout(request)

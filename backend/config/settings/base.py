@@ -1,8 +1,14 @@
 import os
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlparse
+
+from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+load_dotenv(BASE_DIR / ".env", override=False)
+load_dotenv(BASE_DIR.parent / ".env", override=False)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "studentos-insecure-dev-secret-key-change-in-production")
 
@@ -228,4 +234,16 @@ CSRF_TRUSTED_ORIGINS = [
 
 # Email delivery defaults (override in dev/prod)
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "StudentOS <no-reply@studentos.local>")
-FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+
+_frontend_parsed = urlparse(FRONTEND_URL)
+if _frontend_parsed.scheme and _frontend_parsed.netloc:
+    _frontend_origin = f"{_frontend_parsed.scheme}://{_frontend_parsed.netloc}"
+    if _frontend_origin not in CORS_ALLOWED_ORIGINS:
+        CORS_ALLOWED_ORIGINS.append(_frontend_origin)
+    if _frontend_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_frontend_origin)
+
+# OAuth Connected Accounts (read strictly from environment variables)
+GITHUB_CLIENT_ID = os.environ.get("GITHUB_CLIENT_ID", "").strip()
+GITHUB_CLIENT_SECRET = os.environ.get("GITHUB_CLIENT_SECRET", "").strip()

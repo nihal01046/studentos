@@ -99,3 +99,10 @@ class DSASubmissionInputSerializer(serializers.Serializer):
 
 class MentorChatInputSerializer(serializers.Serializer):
     message = serializers.CharField(required=True)
+
+
+class MentorMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MentorMessage
+        fields = ["id", "sender", "message", "citations", "created_at"]
+        read_only_fields = fields

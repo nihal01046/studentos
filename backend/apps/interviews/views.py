@@ -6,7 +6,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema
 
+from apps.careers.models import JobRoleSkill
 from apps.careers.selectors import get_primary_goal
+from apps.interviews.analyzer import (
+    build_initial_interview_prompt,
+    generate_dynamic_followup,
+)
 from apps.interviews.judge import (
     JudgeUnavailableError,
     SubmissionValidationError,
@@ -33,6 +38,7 @@ from apps.interviews.serializers import (
     InterviewSessionSerializer,
     InterviewSessionStartSerializer,
     MentorChatInputSerializer,
+    MentorMessageSerializer,
 )
 from apps.students.models import StudentProfile
 
@@ -78,6 +84,16 @@ class InterviewSessionListCreateView(APIView):
         goal = get_primary_goal(profile)
         role = goal.role if goal else None
         role_name = role.title if role else "General Software Engineering"
+        role_skills = (
+            list(
+                JobRoleSkill.objects.filter(role=role)
+                .select_related("skill")
+                .order_by("-weight")
+                .values_list("skill__name", flat=True)[:5]
+            )
+            if role
+            else []
+        )
 
         session = InterviewSession.objects.create(
             profile=profile,
@@ -87,24 +103,11 @@ class InterviewSessionListCreateView(APIView):
             status="in_progress",
         )
 
-        # Initial interviewer prompt tailored to interview type
-        if intrv_type == "technical":
-            prompt = (
-                f"Hello! Welcome to your technical interview for the {role_name} role. "
-                "Let's start with system architecture: Could you describe how you would design a REST API backend "
-                "that needs to handle 10,000 requests per minute with low latency? What database and caching trade-offs would you make?"
-            )
-        elif intrv_type == "dsa":
-            prompt = (
-                "Welcome to your coding and algorithms interview. "
-                "Suppose you are given an array of integers representing HTTP response times. "
-                "How would you find the top K longest request durations in optimal time complexity?"
-            )
-        else:
-            prompt = (
-                f"Welcome! Tell me about a challenging technical project you built for {role_name}. "
-                "What was the most difficult architectural bug or bottleneck you encountered, and how did you resolve it?"
-            )
+        prompt = build_initial_interview_prompt(
+            interview_type=intrv_type,
+            role_name=role_name,
+            role_skills=role_skills,
+        )
 
         InterviewMessage.objects.create(
             session=session,
@@ -150,6 +153,19 @@ class InterviewMessageCreateView(APIView):
         serializer.is_valid(raise_exception=True)
 
         user_content = serializer.validated_data["content"]
+        prior_messages = list(
+            session.messages.order_by("created_at").values("role", "content")
+        )
+        role_skills = (
+            list(
+                JobRoleSkill.objects.filter(role=session.role)
+                .select_related("skill")
+                .values_list("skill__name", flat=True)
+            )
+            if session.role
+            else []
+        )
+        role_name = session.role.title if session.role else "General Software Engineering"
 
         # Record candidate response
         InterviewMessage.objects.create(
@@ -158,35 +174,26 @@ class InterviewMessageCreateView(APIView):
             content=user_content,
         )
 
-        # Generate follow-up interviewer question based on context
-        msg_count = session.messages.filter(role="candidate").count()
-        if msg_count == 1:
-            reply = (
-                "Great explanation. How would you handle database concurrency and prevent race conditions "
-                "if two users attempt to update the same record simultaneously?"
-            )
-        elif msg_count == 2:
-            reply = (
-                "Good points on locking. Now regarding reliability: How would you monitor service health "
-                "and ensure high availability if one of your database replicas fails?"
-            )
-        else:
-            reply = (
-                "Thank you for the comprehensive answers! We have covered architecture, concurrency, and reliability. "
-                "You can now submit this session for your detailed rubric evaluation report."
-            )
+        followup = generate_dynamic_followup(
+            user_content=user_content,
+            interview_type=session.interview_type,
+            role_name=role_name,
+            role_skill_names=role_skills,
+            transcript_messages=prior_messages,
+        )
 
         interviewer_msg = InterviewMessage.objects.create(
             session=session,
             role="interviewer",
-            content=reply,
+            content=followup["reply"],
         )
 
         data = InterviewMessageSerializer(interviewer_msg).data
         data["mode"] = "deterministic"
+        data["analysis"] = followup["analysis"]
         data["mode_notice"] = (
-            "Deterministic structured follow-up mode (no external LLM configured). "
-            "Scoring uses deterministic 60% technical depth / 40% communication clarity weights."
+            "Input-analyzing interviewer mode: follow-ups inspect your answer concepts, trade-offs, "
+            "and missing dimensions (60% technical depth / 40% communication clarity)."
         )
         return Response(data, status=status.HTTP_201_CREATED)
 
@@ -272,9 +279,31 @@ class MentorChatView(APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
+        operation_id="mentor_chat_history_get",
+        summary="Fetch persisted mentor chat history for the current student",
+    )
+    def get(self, request):
+        profile = _get_student_profile(request.user)
+        conv = (
+            MentorConversation.objects.filter(profile=profile)
+            .order_by("-created_at")
+            .first()
+        )
+        if not conv:
+            return Response({"conversation_id": None, "messages": []}, status=status.HTTP_200_OK)
+        messages = conv.messages.order_by("created_at")
+        return Response(
+            {
+                "conversation_id": str(conv.id),
+                "messages": MentorMessageSerializer(messages, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
         operation_id="mentor_chat_post",
         request=MentorChatInputSerializer,
-        summary="Ask career mentor question and receive answer grounded in verified gaps & readiness numbers",
+        summary="Analyze student input and return grounded career advice saved to conversation history",
     )
     def post(self, request):
         profile = _get_student_profile(request.user)
@@ -284,4 +313,33 @@ class MentorChatView(APIView):
         query = serializer.validated_data["message"]
         advice_data = generate_grounded_mentor_advice(profile, query)
 
+        conv = (
+            MentorConversation.objects.filter(profile=profile)
+            .order_by("-created_at")
+            .first()
+        )
+        if not conv:
+            conv = MentorConversation.objects.create(profile=profile)
+
+        MentorMessage.objects.create(
+            conversation=conv,
+            sender="student",
+            message=query,
+        )
+        MentorMessage.objects.create(
+            conversation=conv,
+            sender="mentor",
+            message=advice_data["advice"],
+            citations=advice_data["citations"],
+        )
+
         return Response(advice_data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        operation_id="mentor_chat_clear",
+        summary="Clear persisted mentor conversation history to start a new thread",
+    )
+    def delete(self, request):
+        profile = _get_student_profile(request.user)
+        MentorConversation.objects.filter(profile=profile).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

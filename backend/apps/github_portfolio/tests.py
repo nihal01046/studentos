@@ -274,6 +274,26 @@ class GitHubPortfolioAPITests(TestCase):
         res = self.client.patch(f"/api/v1/github/repositories/{other_repo.id}/", {"is_featured": True}, format="json")
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_disconnect_github_profile_clears_portfolio(self):
+        gh = GitHubProfile.objects.create(
+            student=self.profile,
+            username="devuser",
+            profile_url="https://github.com/devuser",
+            public_repos_count=1,
+        )
+        GitHubRepository.objects.create(
+            github_profile=gh,
+            name="demo-repo",
+            full_name="devuser/demo-repo",
+            html_url="https://github.com/devuser/demo-repo",
+        )
+        res = self.client.delete("/api/v1/github/profile/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(res.json()["data"]["disconnected"])
+        get_res = self.client.get("/api/v1/github/profile/")
+        self.assertEqual(get_res.status_code, status.HTTP_200_OK)
+        self.assertFalse(get_res.json()["data"]["connected"])
+
     def test_get_project_recommendations(self):
         res = self.client.get("/api/v1/github/recommendations/")
         self.assertEqual(res.status_code, status.HTTP_200_OK)

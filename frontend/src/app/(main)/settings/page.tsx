@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { ConnectedAccountsCard } from "@/components/settings/ConnectedAccountsCard";
 import { CheckCircle2, AlertCircle, AlertTriangle } from "lucide-react";
 
 export default function SettingsPage() {
@@ -164,6 +165,9 @@ export default function SettingsPage() {
           </Button>
         </form>
       </Card>
+
+      {/* Connected Accounts & Privacy Consent */}
+      <ConnectedAccountsCard />
 
       {/* Danger Zone: Account Deletion */}
       <Card
