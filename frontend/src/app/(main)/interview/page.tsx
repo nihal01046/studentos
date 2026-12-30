@@ -110,6 +110,7 @@ export default function InterviewPage() {
 
   // DSA states
   const [selectedProblem, setSelectedProblem] = useState<DSAProblem | null>(null);
+  const [dsaLanguage, setDsaLanguage] = useState<"python" | "javascript" | "cpp" | "java">("python");
   const [dsaCode, setDsaCode] = useState("");
   const [dsaResult, setDsaResult] = useState<DSASubmissionResult | null>(null);
   const [dsaError, setDsaError] = useState<string | null>(null);
@@ -689,11 +690,29 @@ export default function InterviewPage() {
 
                 {/* Code Editor Area */}
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                     <label htmlFor="dsa-code-editor" className="text-xs font-semibold text-muted-foreground font-mono">
-                      Python 3 Solution
+                      Solution Code
                     </label>
-                    <span className="text-[10px] text-muted-foreground font-mono">UTF-8</span>
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="dsa-language-select" className="text-[11px] font-medium text-muted-foreground">
+                        Language:
+                      </label>
+                      <select
+                        id="dsa-language-select"
+                        value={dsaLanguage}
+                        onChange={(e) =>
+                          setDsaLanguage(e.target.value as "python" | "javascript" | "cpp" | "java")
+                        }
+                        className="rounded border border-input bg-background px-2 py-1 text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4338CA]"
+                      >
+                        <option value="python">Python 3</option>
+                        <option value="javascript">JavaScript (Node)</option>
+                        <option value="cpp">C++ 17</option>
+                        <option value="java">Java 21</option>
+                      </select>
+                      <span className="text-[10px] text-muted-foreground font-mono">UTF-8</span>
+                    </div>
                   </div>
                   <textarea
                     id="dsa-code-editor"
@@ -749,7 +768,7 @@ export default function InterviewPage() {
                         submitDsaMutation.mutate({
                           problem_id: selectedProblem.id,
                           code: dsaCode,
-                          language: "python",
+                          language: dsaLanguage,
                         })
                       }
                       disabled={submitDsaMutation.isPending}

@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/lib/session";
 import { apiClient } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { ConnectedAccountsCard } from "@/components/settings/ConnectedAccountsCard";
-import { CheckCircle2, AlertCircle, AlertTriangle } from "lucide-react";
+import { CheckCircle2, AlertCircle, AlertTriangle, Download } from "lucide-react";
 
 export default function SettingsPage() {
   const { user } = useAuth();
@@ -19,6 +20,11 @@ export default function SettingsPage() {
   const [pwLoading, setPwLoading] = useState(false);
   const [pwSuccess, setPwSuccess] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
+
+  // Data Export state (DPDP Right to Access)
+  const [exportLoading, setExportLoading] = useState(false);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [exportErr, setExportErr] = useState<string | null>(null);
 
   // Account deletion state
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -168,6 +174,86 @@ export default function SettingsPage() {
 
       {/* Connected Accounts & Privacy Consent */}
       <ConnectedAccountsCard />
+
+      {/* Your Data & DPDP Export */}
+      <Card
+        title="Your Data & Privacy Export"
+        subtitle="Exercise your DPDP right to access or review full legal terms"
+      >
+        <div className="space-y-4">
+          {exportErr && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 text-sm"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{exportErr}</span>
+            </div>
+          )}
+
+          {exportMsg && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 p-3 rounded-lg bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 text-green-800 dark:text-green-400 text-sm"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{exportMsg}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h4 className="text-sm font-semibold text-foreground">Download My Data (JSON)</h4>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Exports your profile, skills, academics, resumes, interviews, linked accounts, and consent audit history. Passwords and tokens are never included.
+              </p>
+              <div className="flex flex-wrap gap-4 mt-2 text-xs">
+                <Link href="/privacy" className="text-primary hover:underline font-medium">
+                  Privacy Policy
+                </Link>
+                <Link href="/terms" className="text-primary hover:underline font-medium">
+                  Terms of Service
+                </Link>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              isLoading={exportLoading}
+              onClick={async () => {
+                setExportLoading(true);
+                setExportErr(null);
+                setExportMsg(null);
+                try {
+                  const data = await apiClient<Record<string, unknown>>("/api/v1/auth/export/");
+                  const blob = new Blob([JSON.stringify(data, null, 2)], {
+                    type: "application/json",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  const datePart = new Date().toISOString().slice(0, 10);
+                  a.href = url;
+                  a.download = `studentos-data-export-${datePart}.json`;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  URL.revokeObjectURL(url);
+                  setExportMsg("Downloaded your StudentOS JSON data export.");
+                } catch (err: any) {
+                  setExportErr(err?.error?.message || "Failed to export account data.");
+                } finally {
+                  setExportLoading(false);
+                }
+              }}
+              className="shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download My Data (JSON)
+            </Button>
+          </div>
+        </div>
+      </Card>
 
       {/* Danger Zone: Account Deletion */}
       <Card

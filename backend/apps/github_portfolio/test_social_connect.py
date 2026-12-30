@@ -276,3 +276,73 @@ class SocialConnectTests(TestCase):
         self.assertFalse(
             ConsentRecord.objects.filter(user=self.user_a, withdrawn_at__isnull=True).exists()
         )
+
+    @override_settings(
+        LINKEDIN_CLIENT_ID="li-client-id",
+        LINKEDIN_CLIENT_SECRET="li-client-secret",
+    )
+    @patch("apps.github_portfolio.social_views.get_json")
+    @patch("apps.github_portfolio.social_views._post_form_json")
+    def test_linkedin_oauth_notice_start_connect_and_disconnect(self, mock_post_form, mock_get_json):
+        self.client.force_authenticate(user=self.user_a)
+
+        # GET /api/connect/linkedin/start/ returns OpenID LinkedIn notice & callback_url
+        get_res = self.client.get("/api/connect/linkedin/start/")
+        self.assertEqual(get_res.status_code, status.HTTP_200_OK)
+        gdata = get_res.json()["data"]
+        self.assertTrue(gdata["configured"])
+        self.assertEqual(gdata["callback_url"], "http://localhost:3000/connect/linkedin")
+        self.assertIn("LinkedIn", gdata["notice_details"]["what_we_collect"])
+
+        # POST /api/connect/linkedin/start/ records consent and builds linkedin authorize URL
+        start_res = self.client.post(
+            "/api/connect/linkedin/start/",
+            {"agreed": True, "is_adult": True, "version": NOTICE_VERSION},
+            format="json",
+        )
+        self.assertEqual(start_res.status_code, status.HTTP_200_OK)
+        parsed = urlparse(start_res.json()["data"]["url"])
+        qs = parse_qs(parsed.query)
+        self.assertEqual(parsed.netloc, "www.linkedin.com")
+        self.assertEqual(qs["redirect_uri"][0], "http://localhost:3000/connect/linkedin")
+        self.assertEqual(qs["scope"][0], "openid profile email")
+        state = qs["state"][0]
+
+        mock_post_form.return_value = {"access_token": "li_secret_token_never_stored"}
+        mock_get_json.return_value = {
+            "sub": "li_sub_999",
+            "name": "Meera Nair",
+            "email": "meera@example.com",
+            "picture": "https://media.licdn.com/meera.jpg",
+        }
+
+        conn_res = self.client.post(
+            "/api/connect/linkedin/",
+            {"code": "li-code-123", "state": state},
+            format="json",
+        )
+        self.assertEqual(conn_res.status_code, status.HTTP_200_OK)
+        cdata = conn_res.json()["data"]
+        self.assertEqual(cdata["sub"], "li_sub_999")
+        self.assertEqual(cdata["name"], "Meera Nair")
+        self.assertEqual(cdata["email"], "meera@example.com")
+
+        lp = LinkedProfile.objects.get(user=self.user_a, provider="linkedin")
+        self.assertNotIn("li_secret_token", str(lp.data))
+
+        del_res = self.client.delete("/api/connect/linkedin/")
+        self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(LinkedProfile.objects.filter(user=self.user_a, provider="linkedin").exists())
+        consent = ConsentRecord.objects.get(user=self.user_a, provider="linkedin")
+        self.assertIsNotNone(consent.withdrawn_at)
+
+    @override_settings(LINKEDIN_CLIENT_ID="", LINKEDIN_CLIENT_SECRET="")
+    def test_linkedin_oauth_honest_503_when_unconfigured(self):
+        self.client.force_authenticate(user=self.user_a)
+        res = self.client.post(
+            "/api/connect/linkedin/start/",
+            {"agreed": True, "is_adult": True, "version": NOTICE_VERSION},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(res.json()["error"]["code"], "OAUTH_NOT_CONFIGURED")

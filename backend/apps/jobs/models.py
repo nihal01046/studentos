@@ -1,10 +1,11 @@
 import uuid
 from decimal import Decimal
+from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from apps.careers.models import JobRole, Skill
 from apps.common.models import SoftDeleteModel, TimeStampedModel
-from apps.students.models import StudentProfile
+from apps.students.models import ReferenceCollege, StudentProfile
 
 
 class VerifiedJob(TimeStampedModel, SoftDeleteModel):
@@ -24,6 +25,23 @@ class VerifiedJob(TimeStampedModel, SoftDeleteModel):
         null=True,
         blank=True,
         related_name="jobs",
+        db_index=True,
+    )
+    college = models.ForeignKey(
+        ReferenceCollege,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="jobs",
+        db_index=True,
+        help_text="Scoped to a college when posted by a TPO; null for global platform postings.",
+    )
+    posted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="posted_jobs",
         db_index=True,
     )
     location = models.CharField(max_length=100)
@@ -63,6 +81,15 @@ class VerifiedJob(TimeStampedModel, SoftDeleteModel):
         indexes = [
             models.Index(fields=["is_active", "role"], name="idx_jobs_active_role"),
             models.Index(fields=["location", "work_mode"], name="idx_jobs_loc_mode"),
+            models.Index(fields=["college", "is_active"], name="idx_jobs_college_active"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(salary_max__isnull=True)
+                | models.Q(salary_min__isnull=True)
+                | models.Q(salary_max__gte=models.F("salary_min")),
+                name="chk_verified_job_salary_range",
+            ),
         ]
 
     def __str__(self):

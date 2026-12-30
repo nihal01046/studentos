@@ -288,3 +288,88 @@ class InterviewTests(TestCase):
         self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
         hist_after = self.client.get("/api/v1/mentor/chat/")
         self.assertEqual(hist_after.json()["data"]["messages"], [])
+
+    def test_multilanguage_judge_harness_and_optional_llm_fallback(self):
+        """Multi-language judge builds isolated harnesses cleanly; LLM client falls back cleanly and preserves deterministic 60/40 rubric."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from django.test import override_settings
+        from apps.interviews.judge import (
+            SUPPORTED_LANGUAGES,
+            docker_command_for_language,
+            evaluate_dsa_submission,
+        )
+        from apps.interviews.llm_client import (
+            generate_llm_interview_followup,
+            is_llm_configured,
+        )
+
+        self.assertEqual(SUPPORTED_LANGUAGES, {"python", "javascript", "cpp", "java"})
+        for lang in ("python", "javascript", "cpp", "java"):
+            cmd = docker_command_for_language(lang)
+            self.assertIn("--network=none", cmd)
+
+        problem = SimpleNamespace(
+            test_cases=[{"entrypoint": "twoSum", "args": [[2, 7, 11], 9], "expected": [0, 1]}]
+        )
+
+        def fake_js_runner(harness, timeout):
+            self.assertIn("twoSum", harness)
+            return SimpleNamespace(
+                returncode=0,
+                stdout='{"status": "passed", "passed": true, "runtime_ms": 4, "stdout": "", "stderr": "", "test_results": [{"case": 1, "passed": true}]}',
+                stderr="",
+            )
+
+        res_js = evaluate_dsa_submission(
+            problem,
+            "function twoSum(nums, target) { return [0, 1]; }",
+            language="javascript",
+            runner=fake_js_runner,
+        )
+        self.assertTrue(res_js["passed"])
+        self.assertEqual(res_js["runtime_ms"], 4)
+
+        def fake_cpp_compile_err(harness, timeout):
+            return SimpleNamespace(
+                returncode=0,
+                stdout='{"status": "compile_error", "passed": false, "runtime_ms": 0, "stdout": "", "stderr": "expected ;", "test_results": []}',
+                stderr="",
+            )
+
+        res_cpp = evaluate_dsa_submission(problem, "int main() { return 0 ", language="cpp", runner=fake_cpp_compile_err)
+        self.assertEqual(res_cpp["status"], "compile_error")
+        self.assertFalse(res_cpp["passed"])
+
+        # Unconfigured LLM cleanly reports False and returns None -> deterministic mode
+        self.assertFalse(is_llm_configured())
+        self.assertIsNone(
+            generate_llm_interview_followup(
+                user_content="Used Postgres B-tree index",
+                interview_type="technical",
+                role_name="Backend Developer",
+                analysis={},
+                role_skill_names=["PostgreSQL"],
+                transcript_messages=[],
+            )
+        )
+
+        # Mocked Gemini LLM enhances phrasing on interview follow-up without changing deterministic 60/40 evaluation
+        with override_settings(GEMINI_API_KEY="test-gemini-key"):
+            with patch("apps.interviews.views.generate_llm_interview_followup", return_value="Clarify B-tree write amplification trade-offs?"):
+                self.client.force_authenticate(user=self.user_a)
+                sid = self.client.post("/api/v1/interviews/", {"interview_type": "technical"}, format="json").json()["data"]["id"]
+                msg_res = self.client.post(
+                    f"/api/v1/interviews/{sid}/messages/",
+                    {"content": "We index PostgreSQL columns for fast SELECT joins."},
+                    format="json",
+                )
+                self.assertEqual(msg_res.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(msg_res.json()["data"]["mode"], "llm_grounded")
+                self.assertIn("B-tree", msg_res.json()["data"]["content"])
+
+                eval_res = self.client.post(f"/api/v1/interviews/{sid}/evaluate/", format="json")
+                self.assertEqual(eval_res.status_code, status.HTTP_200_OK)
+                edata = eval_res.json()["data"]
+                expected_overall = round(edata["technical_score"] * 0.6 + edata["communication_score"] * 0.4)
+                self.assertEqual(edata["overall_score"], expected_overall)

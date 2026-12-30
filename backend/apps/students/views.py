@@ -208,7 +208,7 @@ class ReferenceCollegesView(generics.ListAPIView):
 
     def get_queryset(self):
         query = self.request.query_params.get("q", "").strip()
-        qs = ReferenceCollege.objects.filter(is_verified=True)
+        qs = ReferenceCollege.objects.filter(is_verified=True).order_by("name")
         if query:
             qs = qs.filter(name__icontains=query)
-        return qs[:25]
+        return qs

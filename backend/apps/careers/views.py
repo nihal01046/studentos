@@ -19,6 +19,7 @@ from apps.careers.models import (
     Skill,
     StudentSkill,
 )
+from apps.careers.quizzes import grade_skill_quiz, issue_skill_quiz
 from apps.careers.selectors import (
     get_gap_analysis_for_profile,
     get_primary_goal,
@@ -297,3 +298,86 @@ class ReadinessHistoryView(APIView):
         profile = _get_student_profile(request.user)
         snapshots = ReadinessSnapshot.objects.filter(profile=profile).order_by("-snapshot_date")[:30]
         return Response(ReadinessSnapshotSerializer(snapshots, many=True).data)
+
+
+class SkillQuizView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="careers_skill_quiz_get",
+        summary="Issue a timed deterministic verification quiz for a skill",
+    )
+    def get(self, request, slug):
+        _get_student_profile(request.user)
+        skill = get_object_or_404(Skill, slug=slug)
+        quiz = issue_skill_quiz(request.user, skill)
+        return Response(quiz, status=status.HTTP_200_OK)
+
+
+class SkillQuizSubmitView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="careers_skill_quiz_submit",
+        summary="Grade submitted skill quiz answers and award quiz provenance on pass",
+    )
+    def post(self, request, slug):
+        from django.core import signing
+
+        profile = _get_student_profile(request.user)
+        skill = get_object_or_404(Skill, slug=slug)
+        quiz_token = str(request.data.get("quiz_token") or "")
+        raw_answers = request.data.get("answers")
+        if not quiz_token or not isinstance(raw_answers, list):
+            raise ValidationError("Both quiz_token and answers list are required.")
+
+        try:
+            answers = [int(a) for a in raw_answers]
+            graded = grade_skill_quiz(request.user, skill, quiz_token, answers)
+        except signing.SignatureExpired:
+            raise ValidationError({"quiz_token": ["This quiz session has expired. Start a fresh quiz."]})
+        except (signing.BadSignature, ValueError, TypeError) as exc:
+            raise ValidationError({"answers": [str(exc)]})
+
+        updated_skill_data = None
+        if graded["passed"]:
+            today = timezone.now().date()
+            existing = StudentSkill.objects.filter(
+                profile=profile,
+                skill=skill,
+                deleted_at__isnull=True,
+            ).first()
+            new_level = graded["score"]
+            if existing and existing.provenance == "quiz":
+                new_level = max(existing.level, graded["score"])
+            evidence = {
+                "source": "skill_quiz",
+                "correct": graded["correct_count"],
+                "total": graded["total_questions"],
+                "score": graded["score"],
+            }
+            if existing:
+                existing.level = new_level
+                existing.provenance = "quiz"
+                existing.evidence = evidence
+                existing.last_used_at = today
+                existing.save(update_fields=["level", "provenance", "evidence", "last_used_at", "updated_at"])
+                updated_skill_data = StudentSkillSerializer(existing).data
+            else:
+                ss = StudentSkill.objects.create(
+                    profile=profile,
+                    skill=skill,
+                    level=new_level,
+                    provenance="quiz",
+                    evidence=evidence,
+                    last_used_at=today,
+                )
+                updated_skill_data = StudentSkillSerializer(ss).data
+
+        return Response(
+            {
+                **graded,
+                "student_skill": updated_skill_data,
+            },
+            status=status.HTTP_200_OK,
+        )

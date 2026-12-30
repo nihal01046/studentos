@@ -87,6 +87,23 @@ interface AdminMetrics {
   total_drive_applications: number;
 }
 
+interface VerifiedCollegeOption {
+  id: number;
+  name: string;
+  city: string;
+  state: string;
+}
+
+interface ProvisionedTPOItem {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  is_email_verified: boolean;
+  college_id: number | null;
+  college_name: string | null;
+}
+
 function getCollegeError(err: any, fallback: string): string {
   if (err?.error?.message) return err.error.message;
   if (err?.message) return err.message;
@@ -124,6 +141,14 @@ export default function CollegeTPOPage() {
   const [newDesc, setNewDesc] = useState("");
   const [creatingDrive, setCreatingDrive] = useState(false);
 
+  // Admin TPO Provisioning State
+  const [verifiedColleges, setVerifiedColleges] = useState<VerifiedCollegeOption[]>([]);
+  const [provisionedTpos, setProvisionedTpos] = useState<ProvisionedTPOItem[]>([]);
+  const [tpoEmail, setTpoEmail] = useState("");
+  const [tpoCollegeId, setTpoCollegeId] = useState("");
+  const [tpoVerifyEmail, setTpoVerifyEmail] = useState(true);
+  const [provisioningTpo, setProvisioningTpo] = useState(false);
+
   useEffect(() => {
     void fetchData();
   }, [canViewAdminMetrics]);
@@ -148,15 +173,25 @@ export default function CollegeTPOPage() {
       Promise<CohortAnalytics>,
       Promise<PlacementDrive[]>,
       Promise<AdminMetrics | null>,
+      Promise<{ results?: VerifiedCollegeOption[] } | VerifiedCollegeOption[] | null>,
+      Promise<{ tpos: ProvisionedTPOItem[] } | null>,
     ] = [
       apiClient<CohortAnalytics>("/api/v1/college/cohort/"),
       apiClient<PlacementDrive[]>("/api/v1/college/drives/"),
       canViewAdminMetrics
         ? apiClient<AdminMetrics>("/api/v1/admin/metrics/")
         : Promise.resolve(null),
+      canViewAdminMetrics
+        ? apiClient<{ results?: VerifiedCollegeOption[] } | VerifiedCollegeOption[]>(
+            "/api/v1/profile/reference/colleges/"
+          )
+        : Promise.resolve(null),
+      canViewAdminMetrics
+        ? apiClient<{ tpos: ProvisionedTPOItem[] }>("/api/v1/admin/tpo/provision/")
+        : Promise.resolve(null),
     ];
 
-    const [cohortRes, drivesRes, adminRes] = await Promise.allSettled(requests);
+    const [cohortRes, drivesRes, adminRes, collegesRes, tposRes] = await Promise.allSettled(requests);
 
     if (cohortRes.status === "fulfilled") {
       setCohortData(cohortRes.value);
@@ -176,7 +211,48 @@ export default function CollegeTPOPage() {
       setAdminMetrics(null);
     }
 
+    if (collegesRes.status === "fulfilled" && collegesRes.value) {
+      const colData = collegesRes.value;
+      const list = Array.isArray(colData) ? colData : colData.results || [];
+      setVerifiedColleges(list);
+      if (list.length > 0 && !tpoCollegeId) {
+        setTpoCollegeId(String(list[0].id));
+      }
+    }
+
+    if (tposRes.status === "fulfilled" && tposRes.value?.tpos) {
+      setProvisionedTpos(tposRes.value.tpos);
+    }
+
     setLoading(false);
+  };
+
+  const handleProvisionTpo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tpoEmail.trim() || !tpoCollegeId) return;
+    setProvisioningTpo(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await apiClient<{ email: string; college_name: string }>(
+        "/api/v1/admin/tpo/provision/",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            email: tpoEmail.trim(),
+            college_id: Number(tpoCollegeId),
+            verify_email: tpoVerifyEmail,
+          }),
+        }
+      );
+      setActionSuccess(`Assigned TPO role for ${res.email} at ${res.college_name}.`);
+      setTpoEmail("");
+      await fetchData();
+    } catch (err: any) {
+      setActionError(getCollegeError(err, "Failed to assign TPO role."));
+    } finally {
+      setProvisioningTpo(false);
+    }
   };
 
   const handleApplyDrive = async (e: React.FormEvent) => {
@@ -811,6 +887,98 @@ export default function CollegeTPOPage() {
                   Admin metrics unavailable or not authorized.
                 </div>
               )}
+
+              {/* Admin TPO Provisioning Workflow */}
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle className="text-base font-semibold">
+                    Provision College TPO Account
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-xs text-muted-foreground">
+                    Assign the Training &amp; Placement Officer role to a registered user and bind them to a verified institution from the curated ReferenceCollege directory.
+                  </p>
+                  <form onSubmit={handleProvisionTpo} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                    <div>
+                      <label htmlFor="tpo-email-input" className="block text-xs font-medium mb-1">
+                        Registered User Email
+                      </label>
+                      <input
+                        id="tpo-email-input"
+                        type="email"
+                        required
+                        value={tpoEmail}
+                        onChange={(e) => setTpoEmail(e.target.value)}
+                        placeholder="placement@college.edu"
+                        className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="tpo-college-select" className="block text-xs font-medium mb-1">
+                        Verified College
+                      </label>
+                      <select
+                        id="tpo-college-select"
+                        required
+                        value={tpoCollegeId}
+                        onChange={(e) => setTpoCollegeId(e.target.value)}
+                        className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        {verifiedColleges.length === 0 ? (
+                          <option value="">No curated colleges available</option>
+                        ) : (
+                          verifiedColleges.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.city})
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-2 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={tpoVerifyEmail}
+                          onChange={(e) => setTpoVerifyEmail(e.target.checked)}
+                          className="h-4 w-4 rounded border-input text-primary focus-visible:ring-2 focus-visible:ring-primary"
+                        />
+                        <span>Mark email verified</span>
+                      </label>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        isLoading={provisioningTpo}
+                        disabled={!tpoEmail.trim() || !tpoCollegeId}
+                      >
+                        Assign TPO
+                      </Button>
+                    </div>
+                  </form>
+
+                  {provisionedTpos.length > 0 && (
+                    <div className="pt-3 border-t border-border space-y-2">
+                      <p className="text-xs font-semibold text-foreground">
+                        Provisioned Placement Officers ({provisionedTpos.length})
+                      </p>
+                      <ul className="space-y-1.5 text-xs">
+                        {provisionedTpos.map((tpo) => (
+                          <li
+                            key={tpo.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2"
+                          >
+                            <span className="font-medium text-foreground">{tpo.email}</span>
+                            <span className="text-muted-foreground">
+                              {tpo.college_name || "Unassigned College"}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
             </div>
           )}
         </>

@@ -32,13 +32,18 @@ from apps.students.models import StudentProfile
 
 from .social_models import ConsentRecord, LinkedProfile
 
-NOTICE_VERSION = "1"  # Raise whenever the privacy notice text changes.
+NOTICE_VERSION = "2"  # Raise whenever any privacy notice text changes.
 
 NOTICES = {
     "github": (
         "We collect your GitHub username, avatar link, public repository "
         "count and the languages of your repositories, to show your skills "
         "and career roadmap. We keep it until you disconnect or delete it."
+    ),
+    "linkedin": (
+        "We collect your LinkedIn ID, full name, email address, and profile "
+        "picture link using OpenID Connect to verify and link your account "
+        "to your StudentOS profile. We keep it until you disconnect or delete it."
     ),
 }
 
@@ -48,6 +53,13 @@ PROVIDERS = {
         "authorize": "https://github.com/login/oauth/authorize",
         "token": "https://github.com/login/oauth/access_token",
         "scope": "",  # empty scope = read-only access to public data
+    },
+    "linkedin": {
+        "label": "LinkedIn",
+        "authorize": "https://www.linkedin.com/oauth/v2/authorization",
+        "token": "https://www.linkedin.com/oauth/v2/accessToken",
+        "scope": "openid profile email",
+        "userinfo": "https://api.linkedin.com/v2/userinfo",
     },
 }
 
@@ -85,24 +97,37 @@ def _contact_email() -> str:
 
 def get_notice_details(provider: str) -> dict:
     contact = _contact_email()
-    return {
-        "who_we_are": f"StudentOS Career Platform (contact: {contact})",
-        "what_we_collect": (
+    if provider == "linkedin":
+        what = "LinkedIn: LinkedIn ID, name, email address, and profile picture link."
+        sharing = (
+            "Stored in the StudentOS application database. Requests go directly to LinkedIn "
+            "(linkedin.com / api.linkedin.com) using a one-time OAuth token that is never saved."
+        )
+        revoke_place = "LinkedIn permitted services settings"
+    else:
+        what = (
             "GitHub: username, avatar link, public repository count, and repository languages "
             "(read-only public profile access)."
-        ),
-        "why": "To show your skills and career roadmap, and to link your external account to your StudentOS profile.",
-        "sharing": (
+        )
+        sharing = (
             "Stored in the StudentOS application database. API requests go directly to GitHub "
             "(github.com and api.github.com) using a one-time OAuth token that is never saved."
-        ),
+        )
+        revoke_place = "GitHub settings"
+
+    return {
+        "who_we_are": f"StudentOS Career Platform (contact: {contact})",
+        "what_we_collect": what,
+        "why": "To show your skills and career roadmap, and to link your external account to your StudentOS profile.",
+        "sharing": sharing,
         "how_long": (
             "Stored until you disconnect the account or delete your connected data. "
+            "Database backups follow the deployment host's retention policy while live data is deleted immediately. "
             "We keep an audit record of when you consented and withdrew consent."
         ),
         "your_choices": (
-            f"Disconnect or delete at any time in Settings. You can also revoke access in your GitHub settings. "
-            f"You can ask to see or correct your data, or raise a complaint, at {contact}. "
+            f"Disconnect or delete at any time in Settings. You can also revoke access in your {revoke_place}. "
+            f"You can ask to see, export, or correct your data, or raise a complaint, at {contact}. "
             "You may also complain to the Data Protection Board of India."
         ),
         "age": "Connecting accounts is only for people aged 18 or over.",
@@ -208,6 +233,19 @@ def github_profile(token: str) -> dict:
     }
 
 
+def linkedin_profile(token: str) -> dict:
+    info = get_json(PROVIDERS["linkedin"]["userinfo"], token)
+    sub = info.get("sub")
+    if not sub:
+        raise OAuthUpstreamError("LinkedIn userinfo response missing subject ID")
+    return {
+        "sub": str(sub),
+        "name": info.get("name") or "",
+        "email": info.get("email") or "",
+        "avatar": info.get("picture") or "",
+    }
+
+
 def _sync_github_oauth_skills(user, profile_data: dict) -> None:
     """
     Sync detected GitHub languages into StudentSkill rows with provenance='github'
@@ -295,10 +333,12 @@ def remove_link(user, **filters):
 
 def _serialize_link(link: LinkedProfile) -> dict:
     payload = dict(link.data or {})
-    # Never expose internal helper keys unnecessarily if absent; keep clean structure
     return {
         "provider": link.provider,
         "username": payload.get("username", ""),
+        "name": payload.get("name", ""),
+        "email": payload.get("email", ""),
+        "sub": payload.get("sub", ""),
         "avatar": payload.get("avatar", ""),
         "public_repos": payload.get("public_repos", 0),
         "skills": payload.get("skills", []),
@@ -344,10 +384,11 @@ class StartView(APIView):
 
         client_id, secret = client(provider)
         if not client_id or not secret:
+            prefix = provider.upper()
             return _error_response(
                 "OAUTH_NOT_CONFIGURED",
                 f"{PROVIDERS[provider]['label']} OAuth is not configured on this server. "
-                "Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET environment variables.",
+                f"Set {prefix}_CLIENT_ID and {prefix}_CLIENT_SECRET environment variables.",
                 status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
@@ -494,7 +535,22 @@ class ConnectView(APIView):
             token = token_payload.get("access_token")
             if not token:
                 raise ValidationError(token_payload.get("error_description") or "Authorization failed")
-            profile = github_profile(token)
+            if provider == "linkedin":
+                profile = linkedin_profile(token)
+                stored_data = {
+                    "sub": profile["sub"],
+                    "name": profile["name"],
+                    "email": profile["email"],
+                    "avatar": profile["avatar"],
+                }
+            else:
+                profile = github_profile(token)
+                stored_data = {
+                    "username": profile["username"],
+                    "avatar": profile["avatar"],
+                    "public_repos": profile["public_repos"],
+                    "skills": profile["skills"],
+                }
         except OAuthUpstreamError:
             return _error_response(
                 "UPSTREAM_ERROR",
@@ -503,17 +559,12 @@ class ConnectView(APIView):
             )
 
         # Store a clean public summary (without persisting the OAuth access token).
-        stored_data = {
-            "username": profile["username"],
-            "avatar": profile["avatar"],
-            "public_repos": profile["public_repos"],
-            "skills": profile["skills"],
-        }
         LinkedProfile.objects.update_or_create(
             user=request.user,
             provider=provider,
             defaults={"data": stored_data},
         )
-        _sync_github_oauth_skills(request.user, profile)
+        if provider == "github":
+            _sync_github_oauth_skills(request.user, profile)
 
         return Response(stored_data, status=status.HTTP_200_OK)

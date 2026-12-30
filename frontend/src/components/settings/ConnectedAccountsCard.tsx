@@ -13,6 +13,8 @@ import {
   Github,
   Info,
   Link2,
+  Linkedin,
+  Mail,
   ShieldCheck,
   Trash2,
   Unlink,
@@ -20,11 +22,14 @@ import {
 } from "lucide-react";
 
 interface LinkedAccount {
-  provider: string;
-  username: string;
+  provider: "github" | "linkedin" | string;
+  username?: string;
+  name?: string;
+  email?: string;
+  sub?: string;
   avatar: string;
-  public_repos: number;
-  skills: string[];
+  public_repos?: number;
+  skills?: string[];
   updated_at: string | null;
 }
 
@@ -72,6 +77,8 @@ function getApiErrorMessage(err: any, fallback: string): string {
   return fallback;
 }
 
+const PROVIDER_ORDER = ["github", "linkedin"] as const;
+
 export function ConnectedAccountsCard() {
   const [overview, setOverview] = useState<ConnectOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -79,7 +86,8 @@ export function ConnectedAccountsCard() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
-  // Privacy Notice Modal state
+  // Shared Privacy Notice Modal state for any provider
+  const [activeProvider, setActiveProvider] = useState<string>("github");
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [noticeLoading, setNoticeLoading] = useState(false);
   const [noticeData, setNoticeData] = useState<StartNoticeResponse | null>(null);
@@ -116,14 +124,16 @@ export function ConnectedAccountsCard() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showConsentModal]);
 
-  const openGitHubConnectModal = async () => {
+  const openConnectModal = async (provider: string) => {
+    setActiveProvider(provider);
     setShowConsentModal(true);
     setNoticeLoading(true);
+    setNoticeData(null);
     setModalError(null);
     setAgreed(false);
     setIsAdult(false);
     try {
-      const data = await apiClient<StartNoticeResponse>("/api/connect/github/start/");
+      const data = await apiClient<StartNoticeResponse>(`/api/connect/${provider}/start/`);
       setNoticeData(data);
     } catch (err: any) {
       setModalError(getApiErrorMessage(err, "Could not load privacy notice."));
@@ -138,7 +148,7 @@ export function ConnectedAccountsCard() {
     setStartingOAuth(true);
     setModalError(null);
     try {
-      const res = await apiClient<{ url: string }>("/api/connect/github/start/", {
+      const res = await apiClient<{ url: string }>(`/api/connect/${activeProvider}/start/`, {
         method: "POST",
         body: JSON.stringify({
           agreed,
@@ -150,22 +160,22 @@ export function ConnectedAccountsCard() {
         window.location.assign(res.url);
       }
     } catch (err: any) {
-      setModalError(getApiErrorMessage(err, "Unable to start GitHub authorization."));
+      setModalError(getApiErrorMessage(err, `Unable to start ${noticeData.label} authorization.`));
     } finally {
       setStartingOAuth(false);
     }
   };
 
-  const handleDisconnectProvider = async (provider: string) => {
+  const handleDisconnectProvider = async (provider: string, label: string) => {
     setActionLoading(true);
     setErrorMsg(null);
     setStatusMsg(null);
     try {
       await apiClient(`/api/connect/${provider}/`, { method: "DELETE" });
-      setStatusMsg("GitHub account disconnected and consent withdrawn.");
+      setStatusMsg(`${label} account disconnected and consent withdrawn.`);
       await loadOverview();
     } catch (err: any) {
-      setErrorMsg(getApiErrorMessage(err, "Failed to disconnect account."));
+      setErrorMsg(getApiErrorMessage(err, `Failed to disconnect ${label} account.`));
     } finally {
       setActionLoading(false);
     }
@@ -186,8 +196,9 @@ export function ConnectedAccountsCard() {
     }
   };
 
-  const githubLink = overview?.links.find((l) => l.provider === "github");
-  const githubMeta = overview?.providers?.github;
+  const linksByProvider = new Map<string, LinkedAccount>(
+    (overview?.links || []).map((l) => [l.provider, l])
+  );
   const activeConsentsCount =
     overview?.consents?.filter((c) => !c.withdrawn_at).length ?? 0;
 
@@ -195,7 +206,7 @@ export function ConnectedAccountsCard() {
     <>
       <Card
         title="Connected Accounts & Privacy"
-        subtitle="Link GitHub via OAuth to verify repository languages for your skills and career roadmap"
+        subtitle="Link GitHub or LinkedIn via OAuth under explicit DPDP consent"
       >
         <div id="connected-accounts" className="space-y-4">
           {errorMsg && (
@@ -221,102 +232,138 @@ export function ConnectedAccountsCard() {
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading connected accounts...</p>
           ) : (
-            <div className="rounded-lg border border-border p-4 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  {githubLink?.avatar ? (
-                    <img
-                      src={githubLink.avatar}
-                      alt={`GitHub avatar for ${githubLink.username}`}
-                      className="w-10 h-10 rounded-full border border-border shrink-0 object-cover"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center shrink-0">
-                      <Github className="w-5 h-5 text-foreground" />
-                    </div>
-                  )}
+            <div className="space-y-3">
+              {PROVIDER_ORDER.map((providerKey) => {
+                const link = linksByProvider.get(providerKey);
+                const meta = overview?.providers?.[providerKey];
+                const label = meta?.label || (providerKey === "linkedin" ? "LinkedIn" : "GitHub");
+                const isGitHub = providerKey === "github";
 
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="text-sm font-semibold text-foreground">GitHub</h4>
-                      {githubLink ? (
-                        <Badge variant="outline" className="gap-1 text-xs">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-green-700 dark:text-green-400" />
-                          <span>Connected as @{githubLink.username}</span>
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="gap-1 text-xs text-muted-foreground">
-                          <Link2 className="w-3.5 h-3.5" />
-                          <span>Not connected</span>
-                        </Badge>
-                      )}
-                      {githubMeta && !githubMeta.configured && (
-                        <Badge variant="outline" className="gap-1 text-xs text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800">
-                          <Info className="w-3.5 h-3.5" />
-                          <span>Server OAuth unconfigured</span>
-                        </Badge>
-                      )}
-                    </div>
-
-                    {githubLink ? (
-                      <div className="mt-1.5 space-y-1.5 text-xs text-muted-foreground">
-                        <p className="flex items-center gap-1.5">
-                          <FolderGit2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {githubLink.public_repos} public{" "}
-                            {githubLink.public_repos === 1 ? "repository" : "repositories"}
-                          </span>
-                        </p>
-                        {githubLink.skills.length > 0 ? (
-                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                            <span className="text-foreground font-medium">Detected skills:</span>
-                            {githubLink.skills.map((slug) => (
-                              <Badge key={slug} variant="secondary" className="text-[11px]">
-                                {slug}
-                              </Badge>
-                            ))}
-                          </div>
+                return (
+                  <div key={providerKey} className="rounded-lg border border-border p-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        {link?.avatar ? (
+                          <img
+                            src={link.avatar}
+                            alt={`${label} profile avatar`}
+                            className="w-10 h-10 rounded-full border border-border shrink-0 object-cover"
+                          />
                         ) : (
-                          <p>No matching public repository languages detected.</p>
+                          <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center shrink-0">
+                            {isGitHub ? (
+                              <Github className="w-5 h-5 text-foreground" />
+                            ) : (
+                              <Linkedin className="w-5 h-5 text-foreground" />
+                            )}
+                          </div>
+                        )}
+
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="text-sm font-semibold text-foreground">{label}</h4>
+                            {link ? (
+                              <Badge variant="outline" className="gap-1 text-xs">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-green-700 dark:text-green-400" />
+                                <span>
+                                  {isGitHub
+                                    ? `Connected as @${link.username}`
+                                    : `Connected as ${link.name || link.email || "LinkedIn User"}`}
+                                </span>
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="gap-1 text-xs text-muted-foreground">
+                                <Link2 className="w-3.5 h-3.5" />
+                                <span>Not connected</span>
+                              </Badge>
+                            )}
+                            {meta && !meta.configured && (
+                              <Badge
+                                variant="outline"
+                                className="gap-1 text-xs text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800"
+                              >
+                                <Info className="w-3.5 h-3.5" />
+                                <span>Server OAuth unconfigured</span>
+                              </Badge>
+                            )}
+                          </div>
+
+                          {link ? (
+                            isGitHub ? (
+                              <div className="mt-1.5 space-y-1.5 text-xs text-muted-foreground">
+                                <p className="flex items-center gap-1.5">
+                                  <FolderGit2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    {link.public_repos ?? 0} public{" "}
+                                    {link.public_repos === 1 ? "repository" : "repositories"}
+                                  </span>
+                                </p>
+                                {link.skills && link.skills.length > 0 ? (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    <span className="text-foreground font-medium">Detected skills:</span>
+                                    {link.skills.map((slug) => (
+                                      <Badge key={slug} variant="secondary" className="text-[11px]">
+                                        {slug}
+                                      </Badge>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p>No matching public repository languages detected.</p>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="mt-1.5 space-y-1 text-xs text-muted-foreground">
+                                {link.email && (
+                                  <p className="flex items-center gap-1.5">
+                                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{link.email}</span>
+                                  </p>
+                                )}
+                                <p>Linked via OpenID Connect (one-time token, never persisted).</p>
+                              </div>
+                            )
+                          ) : (
+                            <p className="text-xs text-muted-foreground mt-1">
+                              {isGitHub
+                                ? "Read-only public access to collect your username, avatar, public repo count, and repository languages. Requires notice agreement & age 18+."
+                                : "OpenID Connect access to verify your LinkedIn ID, name, email, and profile picture. Requires notice agreement & age 18+."}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={link ? "outline" : "primary"}
+                          onClick={() => openConnectModal(providerKey)}
+                          disabled={actionLoading}
+                        >
+                          {isGitHub ? <Github className="w-3.5 h-3.5" /> : <Linkedin className="w-3.5 h-3.5" />}
+                          {link ? "Reconnect / Review Notice" : `Connect ${label}...`}
+                        </Button>
+
+                        {link && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="danger"
+                            onClick={() => handleDisconnectProvider(providerKey, label)}
+                            disabled={actionLoading}
+                          >
+                            <Unlink className="w-3.5 h-3.5" />
+                            Disconnect
+                          </Button>
                         )}
                       </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Read-only public access to collect your username, avatar, public repo count, and repository languages. Requires notice agreement & age 18+.
-                      </p>
-                    )}
+                    </div>
                   </div>
-                </div>
+                );
+              })}
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={githubLink ? "outline" : "primary"}
-                    onClick={openGitHubConnectModal}
-                    disabled={actionLoading}
-                  >
-                    <Github className="w-3.5 h-3.5" />
-                    {githubLink ? "Reconnect / Review Notice" : "Connect GitHub..."}
-                  </Button>
-
-                  {githubLink && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="danger"
-                      onClick={() => handleDisconnectProvider("github")}
-                      disabled={actionLoading}
-                    >
-                      <Unlink className="w-3.5 h-3.5" />
-                      Disconnect
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {(githubLink || activeConsentsCount > 0) && (
-                <div className="pt-3 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {(linksByProvider.size > 0 || activeConsentsCount > 0) && (
+                <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
                     <span>
@@ -343,7 +390,7 @@ export function ConnectedAccountsCard() {
             <div className="text-xs text-muted-foreground space-y-1.5">
               <p className="font-medium text-foreground">Consent Audit Trail</p>
               <ul className="space-y-1">
-                {overview.consents.slice(0, 3).map((item, idx) => (
+                {overview.consents.slice(0, 5).map((item, idx) => (
                   <li
                     key={`${item.provider}-${item.given_at || idx}`}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 px-3 py-1.5"
@@ -370,7 +417,7 @@ export function ConnectedAccountsCard() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="github-consent-title"
+          aria-labelledby="oauth-consent-title"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowConsentModal(false);
@@ -383,8 +430,8 @@ export function ConnectedAccountsCard() {
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 id="github-consent-title" className="font-bold text-base">
-                    Privacy Notice: Connect GitHub
+                  <h3 id="oauth-consent-title" className="font-bold text-base">
+                    Privacy Notice: Connect {noticeData?.label || activeProvider}
                   </h3>
                   {noticeData && (
                     <p className="text-xs text-muted-foreground">
@@ -463,13 +510,14 @@ export function ConnectedAccountsCard() {
                     <Info className="w-4 h-4 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <p>
-                        GitHub OAuth client credentials (<code>GITHUB_CLIENT_ID</code> and{" "}
-                        <code>GITHUB_CLIENT_SECRET</code>) are not configured on this server yet.
+                        {noticeData.label} OAuth credentials (
+                        <code>{activeProvider.toUpperCase()}_CLIENT_ID</code> and{" "}
+                        <code>{activeProvider.toUpperCase()}_CLIENT_SECRET</code>) are not configured on this server yet.
                       </p>
                       <p>
-                        Configure them in <code>backend/.env</code> with GitHub Authorization callback URL:{" "}
+                        Configure them in <code>backend/.env</code> with callback URL:{" "}
                         <code className="break-all">
-                          {noticeData.callback_url || "http://localhost:3000/connect/github"}
+                          {noticeData.callback_url || `http://localhost:3000/connect/${activeProvider}`}
                         </code>
                       </p>
                     </div>
@@ -495,7 +543,7 @@ export function ConnectedAccountsCard() {
                       className="mt-1 h-4 w-4 rounded border-input text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                     <span>
-                      I agree to the collection and use of my GitHub profile data as described in Notice v{noticeData.version}.
+                      I agree to the collection and use of my {noticeData.label} profile data as described in Notice v{noticeData.version}.
                     </span>
                   </label>
 
@@ -526,7 +574,7 @@ export function ConnectedAccountsCard() {
                     isLoading={startingOAuth}
                     disabled={!agreed || !isAdult || !noticeData.configured}
                   >
-                    Continue to GitHub
+                    Continue to {noticeData.label}
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Button>
                 </div>

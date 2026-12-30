@@ -196,3 +196,66 @@ class CareersApiTestCase(TestCase):
         res_del = self.client.delete("/api/v1/skills/mine/python/")
         self.assertEqual(res_del.status_code, status.HTTP_204_NO_CONTENT)
         self.assertEqual(StudentSkill.objects.filter(profile=self.profile_a, deleted_at__isnull=True).count(), 0)
+
+    def test_timed_skill_quiz_verification_flow(self):
+        """Quiz does not expose answers; passing awards quiz provenance, failing does not, tokens are single-use and user-bound."""
+        from django.core import signing
+
+        unauth = APIClient()
+        self.assertEqual(unauth.get("/api/v1/skills/quiz/python/").status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.force_authenticate(user=self.user_a)
+        q_res = self.client.get("/api/v1/skills/quiz/python/")
+        self.assertEqual(q_res.status_code, status.HTTP_200_OK)
+        qdata = q_res.json()["data"]
+        self.assertEqual(len(qdata["questions"]), 4)
+        for q in qdata["questions"]:
+            self.assertNotIn("correct_index", q)
+        token = qdata["quiz_token"]
+
+        # Cross-user submission rejected -> 400
+        self.client.force_authenticate(user=self.user_b)
+        res_cross = self.client.post(
+            "/api/v1/skills/quiz/python/submit/",
+            {"quiz_token": token, "answers": [0, 0, 0, 0]},
+            format="json",
+        )
+        self.assertEqual(res_cross.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # User A fails when answering all wrong -> passed=False, no StudentSkill created
+        self.client.force_authenticate(user=self.user_a)
+        res_fail = self.client.post(
+            "/api/v1/skills/quiz/python/submit/",
+            {"quiz_token": token, "answers": [0, 0, 1, 0]},
+            format="json",
+        )
+        self.assertEqual(res_fail.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_fail.json()["data"]["passed"])
+        self.assertEqual(res_fail.json()["data"]["score"], 0)
+        self.assertFalse(
+            StudentSkill.objects.filter(profile=self.profile_a, skill=self.skill_py, deleted_at__isnull=True).exists()
+        )
+
+        # Token reuse rejected -> 400
+        res_reuse = self.client.post(
+            "/api/v1/skills/quiz/python/submit/",
+            {"quiz_token": token, "answers": [1, 2, 0, 1]},
+            format="json",
+        )
+        self.assertEqual(res_reuse.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Fresh quiz passed -> StudentSkill awarded with provenance='quiz' and deterministic score
+        token_2 = self.client.get("/api/v1/skills/quiz/python/").json()["data"]["quiz_token"]
+        correct_answers = signing.loads(token_2, salt="skill-quiz")["correct"]
+        res_pass = self.client.post(
+            "/api/v1/skills/quiz/python/submit/",
+            {"quiz_token": token_2, "answers": correct_answers},
+            format="json",
+        )
+        self.assertEqual(res_pass.status_code, status.HTTP_200_OK)
+        pdata = res_pass.json()["data"]
+        self.assertTrue(pdata["passed"])
+        self.assertEqual(pdata["score"], 100)
+        ss = StudentSkill.objects.get(profile=self.profile_a, skill=self.skill_py, deleted_at__isnull=True)
+        self.assertEqual(ss.provenance, "quiz")
+        self.assertEqual(ss.level, 100)

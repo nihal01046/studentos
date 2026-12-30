@@ -14,6 +14,7 @@ from apps.institutional.aggregators import (
     compute_cohort_skill_gaps,
     get_system_admin_metrics,
 )
+from apps.institutional.management.commands.provision_tpo import assign_tpo_role
 from apps.institutional.models import CollegePlacementDrive, DriveApplication
 from apps.institutional.serializers import (
     CollegePlacementDriveCreateSerializer,
@@ -22,8 +23,9 @@ from apps.institutional.serializers import (
     DriveApplicationSerializer,
     DriveApplicationStatusUpdateSerializer,
     DriveApplySerializer,
+    TPOProvisionInputSerializer,
 )
-from apps.students.models import StudentProfile
+from apps.students.models import ReferenceCollege, StudentProfile
 
 
 def _get_student_profile(user) -> StudentProfile:
@@ -297,3 +299,76 @@ class AdminSystemMetricsView(APIView):
     def get(self, request):
         metrics = get_system_admin_metrics()
         return Response(metrics)
+
+
+class AdminTPOProvisionView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    @extend_schema(
+        operation_id="admin_tpo_provision_list",
+        summary="List provisioned Training & Placement Officers and verified colleges (Admin only)",
+    )
+    def get(self, request):
+        from apps.accounts.models import User
+
+        tpos = (
+            User.objects.filter(role="tpo", deleted_at__isnull=True)
+            .select_related("profile__college")
+            .order_by("email")
+        )
+        rows = []
+        for u in tpos:
+            prof = getattr(u, "profile", None)
+            rows.append(
+                {
+                    "id": str(u.id),
+                    "email": u.email,
+                    "first_name": u.first_name,
+                    "last_name": u.last_name,
+                    "role": u.role,
+                    "is_email_verified": u.is_email_verified,
+                    "college_id": prof.college_id if prof else None,
+                    "college_name": prof.college.name if prof and prof.college else None,
+                }
+            )
+        return Response({"tpos": rows})
+
+    @extend_schema(
+        operation_id="admin_tpo_provision_post",
+        request=TPOProvisionInputSerializer,
+        summary="Assign TPO role to a registered user and bind their verified college (Admin only)",
+    )
+    def post(self, request):
+        serializer = TPOProvisionInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        college = ReferenceCollege.objects.filter(
+            pk=serializer.validated_data["college_id"],
+            is_verified=True,
+        ).first()
+        if not college:
+            raise NotFound("Verified reference college not found.")
+
+        try:
+            user, profile = assign_tpo_role(
+                serializer.validated_data["email"],
+                college,
+                verify_email=serializer.validated_data.get("verify_email", False),
+            )
+        except ValueError as exc:
+            msg = str(exc)
+            if "not found" in msg.lower():
+                raise NotFound(msg)
+            raise ValidationError({"email": [msg]})
+
+        return Response(
+            {
+                "id": str(user.id),
+                "email": user.email,
+                "role": user.role,
+                "is_email_verified": user.is_email_verified,
+                "college_id": profile.college_id,
+                "college_name": profile.college.name if profile.college else None,
+            },
+            status=status.HTTP_200_OK,
+        )

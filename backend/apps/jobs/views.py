@@ -2,12 +2,13 @@ from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiTypes
 
+from apps.common.permissions import IsTPOOrAdmin
 from apps.jobs.matcher import compute_job_match
 from apps.jobs.models import JobApplication, VerifiedJob
 from apps.jobs.serializers import (
@@ -15,6 +16,7 @@ from apps.jobs.serializers import (
     JobApplicationUpdateSerializer,
     VerifiedJobDetailSerializer,
     VerifiedJobListSerializer,
+    VerifiedJobWriteSerializer,
 )
 from apps.students.models import StudentProfile
 
@@ -26,8 +28,40 @@ def _get_student_profile(user) -> StudentProfile:
     return profile
 
 
+def _is_admin(user) -> bool:
+    return bool(getattr(user, "role", None) == "admin" or getattr(user, "is_superuser", False))
+
+
+def _visible_jobs_qs(user, profile: StudentProfile):
+    base = VerifiedJob.objects.filter(is_active=True, deleted_at__isnull=True, is_demo=False).select_related(
+        "role", "college"
+    )
+    if _is_admin(user):
+        return base
+    if profile.college_id:
+        return base.filter(Q(college__isnull=True) | Q(college_id=profile.college_id))
+    return base.filter(college__isnull=True)
+
+
+def _get_manageable_job_or_404(user, profile: StudentProfile, pk) -> VerifiedJob:
+    job = get_object_or_404(
+        VerifiedJob.objects.prefetch_related("skills_required").select_related("role", "college"),
+        pk=pk,
+        deleted_at__isnull=True,
+        is_demo=False,
+    )
+    if _is_admin(user):
+        return job
+    if getattr(user, "role", None) == "tpo" and profile.college_id and job.college_id == profile.college_id:
+        return job
+    raise NotFound("Verified job not found for your college.")
+
+
 class VerifiedJobListView(APIView):
-    permission_classes = [IsAuthenticated]
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [IsAuthenticated(), IsTPOOrAdmin()]
+        return [IsAuthenticated()]
 
     @extend_schema(
         operation_id="jobs_list",
@@ -42,7 +76,7 @@ class VerifiedJobListView(APIView):
     )
     def get(self, request):
         profile = _get_student_profile(request.user)
-        queryset = VerifiedJob.objects.filter(is_active=True, deleted_at__isnull=True, is_demo=False).select_related("role")
+        queryset = _visible_jobs_qs(request.user, profile)
 
         q = request.query_params.get("q")
         if q:
@@ -74,9 +108,62 @@ class VerifiedJobListView(APIView):
 
         return Response(VerifiedJobListSerializer(jobs, many=True).data)
 
+    @extend_schema(
+        operation_id="jobs_create",
+        request=VerifiedJobWriteSerializer,
+        responses={201: VerifiedJobDetailSerializer},
+        summary="Create a verified job opening (TPO for own college, or Admin)",
+    )
+    def post(self, request):
+        profile = _get_student_profile(request.user)
+        serializer = VerifiedJobWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        vd = serializer.validated_data
+
+        requested_college = vd.get("college_obj")
+        requested_global = bool(vd.get("is_global", False))
+
+        if _is_admin(request.user):
+            target_college = None if requested_global else (requested_college or None)
+        else:
+            if requested_global:
+                raise PermissionDenied("Only administrators can publish global platform-wide jobs.")
+            if not profile.college_id:
+                raise ValidationError({"college_id": ["Your TPO profile must be assigned to a college before posting jobs."]})
+            if requested_college and requested_college.id != profile.college_id:
+                raise PermissionDenied("You cannot post verified jobs for another college.")
+            target_college = profile.college
+
+        job = VerifiedJob.objects.create(
+            title=vd["title"],
+            company_name=vd["company_name"],
+            company_logo_url=vd.get("company_logo_url", ""),
+            role=vd.get("role"),
+            college=target_college,
+            posted_by=request.user,
+            location=vd["location"],
+            work_mode=vd.get("work_mode", "hybrid"),
+            salary_min=vd.get("salary_min"),
+            salary_max=vd.get("salary_max"),
+            currency=vd.get("currency", "INR"),
+            source_verified=True,
+            is_demo=False,
+            source_url=vd.get("source_url", ""),
+            description=vd["description"],
+            is_active=vd.get("is_active", True),
+        )
+        skills = vd.get("skills") or []
+        if skills:
+            job.skills_required.set(skills)
+        job.match_detail = compute_job_match(profile, job)
+        return Response(VerifiedJobDetailSerializer(job).data, status=status.HTTP_201_CREATED)
+
 
 class VerifiedJobDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    def get_permissions(self):
+        if self.request.method in ("PATCH", "DELETE"):
+            return [IsAuthenticated(), IsTPOOrAdmin()]
+        return [IsAuthenticated()]
 
     @extend_schema(
         operation_id="jobs_detail",
@@ -86,16 +173,72 @@ class VerifiedJobDetailView(APIView):
     def get(self, request, pk):
         profile = _get_student_profile(request.user)
         job = get_object_or_404(
-            VerifiedJob.objects.prefetch_related("skills_required"),
+            _visible_jobs_qs(request.user, profile).prefetch_related("skills_required"),
             pk=pk,
-            is_active=True,
-            deleted_at__isnull=True,
-            is_demo=False,
         )
         match_res = compute_job_match(profile, job)
         job.match_detail = match_res
 
         return Response(VerifiedJobDetailSerializer(job).data)
+
+    @extend_schema(
+        operation_id="jobs_update",
+        request=VerifiedJobWriteSerializer,
+        responses={200: VerifiedJobDetailSerializer},
+        summary="Update a verified job opening (TPO of owning college or Admin only)",
+    )
+    def patch(self, request, pk):
+        profile = _get_student_profile(request.user)
+        job = _get_manageable_job_or_404(request.user, profile, pk)
+
+        serializer = VerifiedJobWriteSerializer(instance=job, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        vd = serializer.validated_data
+
+        for field in (
+            "title",
+            "company_name",
+            "company_logo_url",
+            "role",
+            "location",
+            "work_mode",
+            "salary_min",
+            "salary_max",
+            "currency",
+            "source_url",
+            "description",
+            "is_active",
+        ):
+            if field in vd:
+                setattr(job, field, vd[field])
+
+        if "college_obj" in vd or "is_global" in vd:
+            if not _is_admin(request.user):
+                requested_college = vd.get("college_obj")
+                if vd.get("is_global") or (requested_college and requested_college.id != profile.college_id):
+                    raise PermissionDenied("TPOs cannot reassign jobs outside their assigned college.")
+            else:
+                job.college = None if vd.get("is_global") else vd.get("college_obj", job.college)
+
+        job.save()
+        if "skills" in vd:
+            job.skills_required.set(vd["skills"])
+
+        job.match_detail = compute_job_match(profile, job)
+        return Response(VerifiedJobDetailSerializer(job).data)
+
+    @extend_schema(
+        operation_id="jobs_delete",
+        responses={204: None},
+        summary="Archive/soft-delete a verified job opening (TPO of owning college or Admin only)",
+    )
+    def delete(self, request, pk):
+        profile = _get_student_profile(request.user)
+        job = _get_manageable_job_or_404(request.user, profile, pk)
+        job.is_active = False
+        job.save(update_fields=["is_active", "updated_at"])
+        job.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class JobApplicationListView(APIView):
@@ -126,7 +269,7 @@ class JobApplicationListView(APIView):
         serializer.is_valid(raise_exception=True)
 
         job_id = serializer.validated_data["job_id"]
-        job = get_object_or_404(VerifiedJob, pk=job_id, is_active=True, deleted_at__isnull=True, is_demo=False)
+        job = get_object_or_404(_visible_jobs_qs(request.user, profile), pk=job_id)
 
         status_val = serializer.validated_data.get("status", "saved")
         applied_date = timezone.now().date() if status_val == "applied" else serializer.validated_data.get("applied_date")

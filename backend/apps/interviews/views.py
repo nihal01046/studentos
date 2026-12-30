@@ -17,6 +17,10 @@ from apps.interviews.judge import (
     SubmissionValidationError,
     evaluate_dsa_submission,
 )
+from apps.interviews.llm_client import (
+    generate_llm_interview_followup,
+    generate_llm_mentor_response,
+)
 from apps.interviews.models import (
     DSAPracticeProblem,
     DSASubmission,
@@ -182,18 +186,32 @@ class InterviewMessageCreateView(APIView):
             transcript_messages=prior_messages,
         )
 
+        llm_reply = generate_llm_interview_followup(
+            user_content=user_content,
+            interview_type=session.interview_type,
+            role_name=role_name,
+            analysis=followup["analysis"],
+            role_skill_names=role_skills,
+            transcript_messages=prior_messages,
+        )
+        reply_text = llm_reply or followup["reply"]
+
         interviewer_msg = InterviewMessage.objects.create(
             session=session,
             role="interviewer",
-            content=followup["reply"],
+            content=reply_text,
         )
 
         data = InterviewMessageSerializer(interviewer_msg).data
-        data["mode"] = "deterministic"
+        data["mode"] = "llm_grounded" if llm_reply else "deterministic"
         data["analysis"] = followup["analysis"]
         data["mode_notice"] = (
-            "Input-analyzing interviewer mode: follow-ups inspect your answer concepts, trade-offs, "
-            "and missing dimensions (60% technical depth / 40% communication clarity)."
+            "LLM-assisted grounded follow-up (60/40 numeric rubric remains purely deterministic)."
+            if llm_reply
+            else (
+                "Input-analyzing interviewer mode: follow-ups inspect your answer concepts, trade-offs, "
+                "and missing dimensions (60% technical depth / 40% communication clarity)."
+            )
         )
         return Response(data, status=status.HTTP_201_CREATED)
 
@@ -312,6 +330,19 @@ class MentorChatView(APIView):
 
         query = serializer.validated_data["message"]
         advice_data = generate_grounded_mentor_advice(profile, query)
+
+        llm_advice = generate_llm_mentor_response(
+            query=query,
+            grounded_advice=advice_data["advice"],
+            citations=advice_data["citations"],
+        )
+        if llm_advice:
+            advice_data = {
+                **advice_data,
+                "advice": llm_advice,
+                "mode": "llm_grounded",
+                "mode_notice": "Grounded LLM phrasing constrained strictly to your verified StudentOS records.",
+            }
 
         conv = (
             MentorConversation.objects.filter(profile=profile)

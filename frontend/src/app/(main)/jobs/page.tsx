@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
+import { useAuth } from "@/lib/session";
 import {
   Briefcase,
   Search,
@@ -16,6 +17,8 @@ import {
   ExternalLink,
   ShieldCheck,
   ChevronRight,
+  PlusCircle,
+  Trash2,
   X,
   Filter,
 } from "lucide-react";
@@ -24,7 +27,11 @@ interface JobItem {
   id: string;
   title: string;
   company_name: string;
-  role_title?: string;
+  role_title?: string | null;
+  role_slug?: string | null;
+  college_id?: number | null;
+  college_name?: string | null;
+  is_college_scoped?: boolean;
   location: string;
   work_mode: "remote" | "onsite" | "hybrid";
   salary_min: string | null;
@@ -68,6 +75,9 @@ interface FunnelStats {
 }
 
 export default function JobsPage() {
+  const { user } = useAuth();
+  const canPostVerifiedJobs = user?.role === "tpo" || user?.role === "admin";
+  const isAdminUser = user?.role === "admin";
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"explore" | "tracker">("explore");
   const [searchQuery, setSearchQuery] = useState("");
@@ -75,6 +85,99 @@ export default function JobsPage() {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
+
+  // TPO / Admin Job Posting Modal State
+  const [showPostModal, setShowPostModal] = useState(false);
+  const [jobTitle, setJobTitle] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [jobRoleSlug, setJobRoleSlug] = useState("");
+  const [jobLocation, setJobLocation] = useState("");
+  const [jobWorkMode, setJobWorkMode] = useState<"remote" | "onsite" | "hybrid">("hybrid");
+  const [salaryMin, setSalaryMin] = useState("");
+  const [salaryMax, setSalaryMax] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [jobDescription, setJobDescription] = useState("");
+  const [selectedSkillSlugs, setSelectedSkillSlugs] = useState<string[]>([]);
+  const [postGlobal, setPostGlobal] = useState(false);
+
+  useEffect(() => {
+    if (!showPostModal && !selectedJobId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowPostModal(false);
+        setSelectedJobId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showPostModal, selectedJobId]);
+
+  const { data: availableRoles = [] } = useQuery<Array<{ slug: string; title: string }>>({
+    queryKey: ["job-roles"],
+    queryFn: () => apiClient<Array<{ slug: string; title: string }>>("/api/v1/careers/roles/"),
+    enabled: canPostVerifiedJobs,
+  });
+
+  const { data: skillCatalog = [] } = useQuery<Array<{ slug: string; name: string }>>({
+    queryKey: ["careers-skills-catalog"],
+    queryFn: () => apiClient<Array<{ slug: string; name: string }>>("/api/v1/careers/skills/"),
+    enabled: canPostVerifiedJobs,
+  });
+
+  const createJobMutation = useMutation({
+    mutationFn: () =>
+      apiClient("/api/v1/jobs/", {
+        method: "POST",
+        body: JSON.stringify({
+          title: jobTitle.trim(),
+          company_name: companyName.trim(),
+          role_slug: jobRoleSlug || null,
+          is_global: isAdminUser ? postGlobal : false,
+          location: jobLocation.trim(),
+          work_mode: jobWorkMode,
+          salary_min: salaryMin ? salaryMin : null,
+          salary_max: salaryMax ? salaryMax : null,
+          source_url: sourceUrl.trim(),
+          description: jobDescription.trim(),
+          skills_required_slugs: selectedSkillSlugs,
+        }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      setShowPostModal(false);
+      setJobTitle("");
+      setCompanyName("");
+      setJobRoleSlug("");
+      setJobLocation("");
+      setSalaryMin("");
+      setSalaryMax("");
+      setSourceUrl("");
+      setJobDescription("");
+      setSelectedSkillSlugs([]);
+      setPostGlobal(false);
+      setActionErr(null);
+      setActionMsg("Verified job posting published.");
+    },
+    onError: (err: any) => {
+      setActionMsg(null);
+      setActionErr(err?.error?.message || "Failed to publish verified job.");
+    },
+  });
+
+  const archiveJobMutation = useMutation({
+    mutationFn: (jobId: string) =>
+      apiClient(`/api/v1/jobs/${jobId}/`, { method: "DELETE" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      setSelectedJobId(null);
+      setActionErr(null);
+      setActionMsg("Verified job archived.");
+    },
+    onError: (err: any) => {
+      setActionMsg(null);
+      setActionErr(err?.error?.message || "Failed to archive verified job.");
+    },
+  });
 
   // Queries
   const { data: jobs, isLoading: loadingJobs } = useQuery<JobItem[]>({
@@ -160,8 +263,22 @@ export default function JobsPage() {
           </p>
         </div>
 
-        {/* Tab switch */}
-        <div className="flex items-center gap-1 bg-muted p-1 rounded-lg">
+        {/* Tab switch & TPO/Admin Action */}
+        <div className="flex flex-wrap items-center gap-2">
+          {canPostVerifiedJobs && (
+            <button
+              type="button"
+              onClick={() => {
+                setActionErr(null);
+                setShowPostModal(true);
+              }}
+              className="px-3.5 py-1.5 bg-primary text-primary-foreground text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              Post Verified Job
+            </button>
+          )}
+          <div className="flex items-center gap-1 bg-muted p-1 rounded-lg">
           <button
             onClick={() => setActiveTab("explore")}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
@@ -182,6 +299,7 @@ export default function JobsPage() {
           >
             Application Funnel ({applications?.length || 0})
           </button>
+          </div>
         </div>
       </div>
 
@@ -318,6 +436,18 @@ export default function JobsPage() {
                       >
                         <Send className="w-3 h-3" /> Apply
                       </button>
+
+                      {canPostVerifiedJobs && (isAdminUser || job.is_college_scoped) && (
+                        <button
+                          type="button"
+                          onClick={() => archiveJobMutation.mutate(job.id)}
+                          disabled={archiveJobMutation.isPending}
+                          aria-label={`Archive ${job.title}`}
+                          className="p-1.5 rounded-lg border border-red-300 dark:border-red-900 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -481,6 +611,239 @@ export default function JobsPage() {
                 <Send className="w-3.5 h-3.5" /> Mark as Applied
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Post Verified Job Modal (TPO / Admin Only) */}
+      {showPostModal && canPostVerifiedJobs && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="post-verified-job-title"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowPostModal(false);
+          }}
+        >
+          <div className="bg-card text-card-foreground border border-border rounded-xl max-w-2xl w-full p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between border-b border-border pb-3">
+              <div>
+                <h3 id="post-verified-job-title" className="text-lg font-bold">
+                  Post Verified Job Opportunity
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {isAdminUser
+                    ? "Published openings appear immediately with deterministic student match scores."
+                    : "TPO postings are automatically scoped to students in your assigned verified college."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPostModal(false)}
+                aria-label="Close post job dialog"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                createJobMutation.mutate();
+              }}
+              className="space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="job-title-input" className="block text-xs font-medium mb-1">
+                    Job Title
+                  </label>
+                  <input
+                    id="job-title-input"
+                    required
+                    value={jobTitle}
+                    onChange={(e) => setJobTitle(e.target.value)}
+                    placeholder="Backend Engineer (2027 Batch)"
+                    className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="job-company-input" className="block text-xs font-medium mb-1">
+                    Employer / Company Name
+                  </label>
+                  <input
+                    id="job-company-input"
+                    required
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="Verified Hiring Partner"
+                    className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="job-location-input" className="block text-xs font-medium mb-1">
+                    Location
+                  </label>
+                  <input
+                    id="job-location-input"
+                    required
+                    value={jobLocation}
+                    onChange={(e) => setJobLocation(e.target.value)}
+                    placeholder="Bengaluru / Remote"
+                    className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="job-work-mode" className="block text-xs font-medium mb-1">
+                    Work Mode
+                  </label>
+                  <select
+                    id="job-work-mode"
+                    value={jobWorkMode}
+                    onChange={(e) => setJobWorkMode(e.target.value as "remote" | "onsite" | "hybrid")}
+                    className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <option value="hybrid">Hybrid</option>
+                    <option value="remote">Remote</option>
+                    <option value="onsite">Onsite</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="job-role-select" className="block text-xs font-medium mb-1">
+                    Target Career Role (Optional)
+                  </label>
+                  <select
+                    id="job-role-select"
+                    value={jobRoleSlug}
+                    onChange={(e) => setJobRoleSlug(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <option value="">General Role</option>
+                    {availableRoles.map((r) => (
+                      <option key={r.slug} value={r.slug}>
+                        {r.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="job-source-url" className="block text-xs font-medium mb-1">
+                    Official Application URL (Optional)
+                  </label>
+                  <input
+                    id="job-source-url"
+                    type="url"
+                    value={sourceUrl}
+                    onChange={(e) => setSourceUrl(e.target.value)}
+                    placeholder="https://careers.example.edu/opening"
+                    className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="job-sal-min" className="block text-xs font-medium mb-1">
+                    Minimum Annual CTC (INR, Optional)
+                  </label>
+                  <input
+                    id="job-sal-min"
+                    type="number"
+                    min="0"
+                    step="1000"
+                    value={salaryMin}
+                    onChange={(e) => setSalaryMin(e.target.value)}
+                    placeholder="600000"
+                    className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="job-sal-max" className="block text-xs font-medium mb-1">
+                    Maximum Annual CTC (INR, Optional)
+                  </label>
+                  <input
+                    id="job-sal-max"
+                    type="number"
+                    min="0"
+                    step="1000"
+                    value={salaryMax}
+                    onChange={(e) => setSalaryMax(e.target.value)}
+                    placeholder="1000000"
+                    className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+              </div>
+
+              {isAdminUser && (
+                <label className="flex items-center gap-2 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={postGlobal}
+                    onChange={(e) => setPostGlobal(e.target.checked)}
+                    className="h-4 w-4 rounded border-input text-primary focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  <span>Publish globally across all colleges</span>
+                </label>
+              )}
+
+              <div>
+                <span className="block text-xs font-medium mb-1.5">Required Skills (Optional)</span>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-lg border border-border bg-muted/30">
+                  {skillCatalog.slice(0, 24).map((sk) => {
+                    const checked = selectedSkillSlugs.includes(sk.slug);
+                    return (
+                      <button
+                        key={sk.slug}
+                        type="button"
+                        onClick={() =>
+                          setSelectedSkillSlugs((prev) =>
+                            checked ? prev.filter((s) => s !== sk.slug) : [...prev, sk.slug]
+                          )
+                        }
+                        className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                          checked
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        {sk.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="job-desc-input" className="block text-xs font-medium mb-1">
+                  Description &amp; Eligibility Criteria
+                </label>
+                <textarea
+                  id="job-desc-input"
+                  required
+                  rows={3}
+                  value={jobDescription}
+                  onChange={(e) => setJobDescription(e.target.value)}
+                  placeholder="Describe verified role responsibilities, batch eligibility, and selection stages."
+                  className="w-full text-xs p-2.5 rounded-lg border border-input bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPostModal(false)}
+                  className="px-3.5 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={createJobMutation.isPending}
+                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                >
+                  {createJobMutation.isPending ? "Publishing..." : "Publish Verified Job"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

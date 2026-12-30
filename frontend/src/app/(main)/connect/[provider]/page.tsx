@@ -13,14 +13,19 @@ import {
   CheckCircle2,
   FolderGit2,
   Github,
+  Linkedin,
   Loader2,
+  Mail,
 } from "lucide-react";
 
 interface ConnectedProfileData {
-  username: string;
+  username?: string;
+  name?: string;
+  email?: string;
+  sub?: string;
   avatar: string;
-  public_repos: number;
-  skills: string[];
+  public_repos?: number;
+  skills?: string[];
 }
 
 function getApiErrorMessage(err: any, fallback: string): string {
@@ -33,6 +38,7 @@ function ConnectCallbackInner() {
   const params = useParams<{ provider?: string }>();
   const searchParams = useSearchParams();
   const provider = String(params?.provider || "").toLowerCase();
+  const providerLabel = provider === "linkedin" ? "LinkedIn" : provider === "github" ? "GitHub" : provider;
 
   const code = searchParams.get("code") || "";
   const state = searchParams.get("state") || "";
@@ -88,14 +94,16 @@ function ConnectCallbackInner() {
     void completeLink();
   }, [provider, code, state, oauthError, oauthErrorDescription]);
 
+  const isLinkedIn = provider === "linkedin";
+
   return (
     <div className="max-w-xl mx-auto py-8 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight capitalize">
-          {provider || "Account"} Connection
+        <h1 className="text-2xl font-bold tracking-tight">
+          {providerLabel || "Account"} Connection
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Completing OAuth verification and updating your verified skills.
+          Completing OAuth verification and updating your linked StudentOS profile.
         </p>
       </div>
 
@@ -107,7 +115,7 @@ function ConnectCallbackInner() {
             aria-live="polite"
           >
             <Loader2 className="w-5 h-5 animate-spin text-primary shrink-0" />
-            <span>Exchanging one-time authorization code with {provider}...</span>
+            <span>Exchanging one-time authorization code with {providerLabel}...</span>
           </div>
         ) : errorMsg ? (
           <div className="space-y-4">
@@ -140,7 +148,11 @@ function ConnectCallbackInner() {
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                Connected GitHub account <strong>@{linked.username}</strong> successfully.
+                Connected {providerLabel} account{" "}
+                <strong>
+                  {isLinkedIn ? linked.name || linked.email || "verified" : `@${linked.username}`}
+                </strong>{" "}
+                successfully.
               </span>
             </div>
 
@@ -148,46 +160,59 @@ function ConnectCallbackInner() {
               {linked.avatar ? (
                 <img
                   src={linked.avatar}
-                  alt={`GitHub avatar for ${linked.username}`}
+                  alt={`${providerLabel} profile avatar`}
                   className="w-12 h-12 rounded-full border border-border object-cover shrink-0"
                 />
               ) : (
                 <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center shrink-0">
-                  <Github className="w-6 h-6" />
+                  {isLinkedIn ? <Linkedin className="w-6 h-6" /> : <Github className="w-6 h-6" />}
                 </div>
               )}
               <div className="space-y-1">
-                <p className="font-semibold text-foreground">@{linked.username}</p>
-                <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                  <FolderGit2 className="w-3.5 h-3.5" />
-                  <span>{linked.public_repos} public repositories</span>
+                <p className="font-semibold text-foreground">
+                  {isLinkedIn ? linked.name || "LinkedIn Profile" : `@${linked.username}`}
                 </p>
+                {isLinkedIn ? (
+                  linked.email && (
+                    <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>{linked.email}</span>
+                    </p>
+                  )
+                ) : (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                    <FolderGit2 className="w-3.5 h-3.5" />
+                    <span>{linked.public_repos ?? 0} public repositories</span>
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-foreground">
-                Detected languages mapped to Career Roadmap skills:
-              </p>
-              {linked.skills.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {linked.skills.map((slug) => (
-                    <Badge key={slug} variant="secondary">
-                      {slug}
-                    </Badge>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  No matching public repository languages found yet.
+            {!isLinkedIn && (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-foreground">
+                  Detected languages mapped to Career Roadmap skills:
                 </p>
-              )}
-            </div>
+                {linked.skills && linked.skills.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {linked.skills.map((slug) => (
+                      <Badge key={slug} variant="secondary">
+                        {slug}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No matching public repository languages found yet.
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2 pt-2">
               <Link href="/skills">
                 <Button variant="primary" size="sm">
-                  View Skills & Gaps
+                  View Skills &amp; Gaps
                 </Button>
               </Link>
               <Link href="/roadmap">

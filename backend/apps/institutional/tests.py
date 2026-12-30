@@ -280,3 +280,57 @@ class InstitutionalAPITests(TestCase):
             self.client.post(f"/api/v1/college/drives/{global_id}/apply/", {"notes": "Global"}, format="json").status_code,
             status.HTTP_201_CREATED,
         )
+
+    def test_seed_colleges_idempotent_and_tpo_provisioning_admin_only(self):
+        from apps.students.management.commands.seed_colleges import CURATED_COLLEGES, seed_reference_colleges
+
+        created_1, total = seed_reference_colleges()
+        created_2, _ = seed_reference_colleges()
+        self.assertGreater(created_1, 0)
+        self.assertEqual(created_2, 0)
+        self.assertEqual(total, len(CURATED_COLLEGES))
+
+        candidate = User.objects.create_user(
+            email="new_tpo@collegea.edu",
+            password="StrongPassword123!",
+            role="student",
+        )
+        StudentProfile.objects.get_or_create(user=candidate)
+
+        # Student & TPO denied on Admin TPO Provision endpoint -> 403
+        self.client.force_authenticate(user=self.student_a)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/admin/tpo/provision/",
+                {"email": candidate.email, "college_id": self.college_a.id},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.client.force_authenticate(user=self.tpo_a)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/admin/tpo/provision/",
+                {"email": candidate.email, "college_id": self.college_a.id},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Admin provisions TPO cleanly -> 200
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.post(
+            "/api/v1/admin/tpo/provision/",
+            {"email": candidate.email, "college_id": self.college_a.id, "verify_email": True},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.role, "tpo")
+        self.assertTrue(candidate.is_email_verified)
+        self.assertEqual(candidate.profile.college_id, self.college_a.id)
+
+        # Ordered college reference query succeeds cleanly
+        list_res = self.client.get("/api/v1/profile/reference/colleges/?q=Indian Institute")
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        self.assertGreater(len(list_res.json()["data"]["results"]), 0)

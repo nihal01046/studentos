@@ -112,5 +112,7 @@ class DriveApplicationStatusUpdateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True)
 
 
-class DriveApplySerializer(serializers.Serializer):
-    notes = serializers.CharField(required=False, allow_blank=True, default="")
+class TPOProvisionInputSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    college_id = serializers.IntegerField(min_value=1)
+    verify_email = serializers.BooleanField(required=False, default=False)

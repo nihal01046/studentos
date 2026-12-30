@@ -13,6 +13,8 @@ from apps.careers.views import (
     ReadinessSnapshotView,
     ReadinessView,
     SkillCatalogListView,
+    SkillQuizSubmitView,
+    SkillQuizView,
     StudentSkillDetailView,
     StudentSkillsView,
 )
@@ -21,6 +23,8 @@ urlpatterns = [
     # Skills
     path("skills/mine/", StudentSkillsView.as_view(), name="student-skills"),
     path("skills/mine/<slug:slug>/", StudentSkillDetailView.as_view(), name="student-skill-detail"),
+    path("skills/quiz/<slug:slug>/", SkillQuizView.as_view(), name="skill-quiz-get"),
+    path("skills/quiz/<slug:slug>/submit/", SkillQuizSubmitView.as_view(), name="skill-quiz-submit"),
     path("careers/skills/", SkillCatalogListView.as_view(), name="careers-skills-list"),
     # Careers & Roles
     path("careers/roles/", JobRoleListView.as_view(), name="careers-roles-list"),

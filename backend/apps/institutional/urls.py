@@ -1,6 +1,7 @@
 from django.urls import path
 from apps.institutional.views import (
     AdminSystemMetricsView,
+    AdminTPOProvisionView,
     CollegeCohortAnalyticsView,
     CollegeDriveApplicationDetailView,
     CollegeDriveApplicationListView,
@@ -17,6 +18,7 @@ urlpatterns = [
     path("college/drives/<uuid:pk>/apply/", CollegePlacementDriveApplyView.as_view(), name="college-drive-apply"),
     path("college/applications/", CollegeDriveApplicationListView.as_view(), name="college-drive-applications-list"),
     path("college/applications/<uuid:pk>/", CollegeDriveApplicationDetailView.as_view(), name="college-drive-application-detail"),
-    # Admin System Metrics
+    # Admin System Metrics & TPO Provisioning
     path("admin/metrics/", AdminSystemMetricsView.as_view(), name="admin-system-metrics"),
+    path("admin/tpo/provision/", AdminTPOProvisionView.as_view(), name="admin-tpo-provision"),
 ]

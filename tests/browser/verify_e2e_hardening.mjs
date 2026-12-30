@@ -88,7 +88,7 @@ async function main() {
 
   try {
     // 1. Public & Auth Routes + Responsive Checks
-    for (const pubRoute of ['/', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email']) {
+    for (const pubRoute of ['/', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/privacy', '/terms']) {
       const resp = await page.goto(`${FRONTEND}${pubRoute}`, { waitUntil: 'networkidle' });
       assert.equal(resp.status(), 200, `Expected 200 on ${pubRoute}`);
       await checkResponsiveNoOverflow(page, pubRoute, report);
@@ -228,14 +228,24 @@ async function main() {
     await checkResponsiveNoOverflow(page, '/roadmap', report);
     report.push('Roadmap written study notes progress + milestone completion + 61-skill library: PASS');
 
-    // Verify Career Roadmap progress synced directly into /skills (Skills & Gaps)
+    // Verify Career Roadmap progress synced directly into /skills (Skills & Gaps) + Verify Quiz modal
     await page.goto(`${FRONTEND}/skills`, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=Career Roadmap Sync:', { timeout: 10000 });
+    const verifyQuizBtn = page.locator('button:has-text("Verify Quiz")').first();
+    await verifyQuizBtn.waitFor({ timeout: 5000 });
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/skills/quiz/') && r.status() !== 308),
+      verifyQuizBtn.click(),
+    ]);
+    await page.waitForSelector('#skill-quiz-title', { timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#skill-quiz-title', { state: 'detached' });
+
     await page.click('button:has-text("Skill Gaps Matrix")');
     await page.waitForSelector('text=Roadmap Progress', { timeout: 5000 });
     await page.waitForSelector('text=Completed (4/4)', { timeout: 10000 });
     await checkResponsiveNoOverflow(page, '/skills', report);
-    report.push('Skills & Gaps synced with Career Roadmap completion: PASS');
+    report.push('Skills & Gaps synced with Career Roadmap completion + Skill Quiz modal: PASS');
 
     await page.goto(`${FRONTEND}/academics`, { waitUntil: 'networkidle' });
     await page.click('button:has-text("Add Subject")');
@@ -283,15 +293,29 @@ async function main() {
     await checkResponsiveNoOverflow(page, '/resume', report);
     report.push('Resume Empty/Create/Patch/Delete & Zero Fake Default: PASS');
 
-    // 7. Jobs: Verify honest empty state (no fake Razorpay/Swiggy/Zoho/Freshworks/Jio)
+    // 7. Jobs: Verify honest empty state + Student cannot POST verified job (403)
     await page.goto(`${FRONTEND}/jobs`, { waitUntil: 'networkidle' });
     const jobsText = await page.innerText('body');
     for (const fakeCo of ['Razorpay', 'Swiggy', 'Zoho', 'Freshworks', 'Jio Platforms']) {
       assert(!jobsText.includes(fakeCo), `Found fabricated company '${fakeCo}' on /jobs`);
     }
     assert(jobsText.includes('No verified jobs are currently available.'), 'Missing honest empty state on /jobs');
+    assert(!jobsText.includes('Post Verified Job'), 'Student should not see Post Verified Job button on /jobs');
+    allowIntentional403 = true;
+    const jobPostStatus = await page.evaluate(async () => {
+      const csrf = (await (await fetch('/api/v1/auth/csrf/', { credentials: 'same-origin' })).json()).data.csrfToken;
+      const r = await fetch('/api/v1/jobs/', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({ title: 'Test', company_name: 'Co', location: 'Remote', description: 'Desc' }),
+      });
+      return r.status;
+    });
+    allowIntentional403 = false;
+    assert.equal(jobPostStatus, 403, `Expected 403 when Student attempts POST /api/v1/jobs/, got ${jobPostStatus}`);
     await checkResponsiveNoOverflow(page, '/jobs', report);
-    report.push('Jobs Honest Empty State: PASS');
+    report.push('Jobs Honest Empty State & TPO/Admin 403 Guard: PASS');
 
     // 8. Interview (Input Analysis + No Predefined Praise), DSA (Honest Judge Unavailable), Mentor
     await page.goto(`${FRONTEND}/interview`, { waitUntil: 'networkidle' });
@@ -335,6 +359,9 @@ async function main() {
     await page.click('button:has-text("DSA Track")');
     await page.waitForSelector('text=Pair Target Sum', { timeout: 10000 });
     await page.click('text=Pair Target Sum');
+    await page.waitForSelector('#dsa-language-select', { timeout: 5000 });
+    const langOptions = await page.locator('#dsa-language-select option').allTextContents();
+    assert(langOptions.length >= 4, `Expected multi-language options in DSA judge selector, got ${langOptions}`);
     const [dsaRes] = await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/v1/dsa/submissions') && r.status() !== 308),
       page.click('button:has-text("Submit Solution")'),
@@ -429,11 +456,18 @@ async function main() {
         body: JSON.stringify({ company_name: 'Bypass', role_title: 'Bypass', drive_date: '2026-12-30' }),
       });
       const getAdmin = await fetch('/api/v1/admin/metrics/', { credentials: 'same-origin' });
-      return { driveStatus: postDrive.status, adminStatus: getAdmin.status };
+      const provTpo = await fetch('/api/v1/admin/tpo/provision/', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify({ email: 'fake@example.com', college_id: 1 }),
+      });
+      return { driveStatus: postDrive.status, adminStatus: getAdmin.status, tpoProvisionStatus: provTpo.status };
     });
     allowIntentional403 = false;
     assert.equal(secCheck.driveStatus, 403, `Student POST /college/drives/ must return 403, got ${secCheck.driveStatus}`);
     assert.equal(secCheck.adminStatus, 403, `Student GET /admin/metrics/ must return 403, got ${secCheck.adminStatus}`);
+    assert.equal(secCheck.tpoProvisionStatus, 403, `Student POST /admin/tpo/provision/ must return 403, got ${secCheck.tpoProvisionStatus}`);
     await checkResponsiveNoOverflow(page, '/college', report);
     report.push('College TPO/Admin 403 Server Enforcement & Contracts: PASS');
 
@@ -453,7 +487,7 @@ async function main() {
     ]);
     assert.equal(noticeRes.status(), 200, `Expected 200 on GET /api/connect/github/start/, got ${noticeRes.status()}`);
     const noticeJson = await noticeRes.json();
-    await page.waitForSelector('#github-consent-title');
+    await page.waitForSelector('#oauth-consent-title');
     const modalText = await page.innerText('[role="dialog"]');
     assert(modalText.includes('Data Protection Board of India'), 'Expected DPDP notice choices in dialog');
     assert(modalText.includes('aged 18 or over'), 'Expected age 18+ confirmation checkbox in dialog');
@@ -483,9 +517,28 @@ async function main() {
     }
 
     await page.keyboard.press('Escape');
-    await page.waitForSelector('#github-consent-title', { state: 'detached' });
+    await page.waitForSelector('#oauth-consent-title', { state: 'detached' });
+
+    // Open LinkedIn OAuth DPDP Privacy Notice dialog & close on Escape
+    const [liNoticeRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/connect/linkedin/start') && r.status() !== 308 && r.request().method() === 'GET'),
+      page.click('button:has-text("Connect LinkedIn...")'),
+    ]);
+    assert.equal(liNoticeRes.status(), 200, `Expected 200 on GET /api/connect/linkedin/start/, got ${liNoticeRes.status()}`);
+    await page.waitForSelector('#oauth-consent-title');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#oauth-consent-title', { state: 'detached' });
+
+    // Test Settings DPDP JSON Data Export
+    const [exportRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/export') && r.status() !== 308),
+      page.click('button:has-text("Download My Data (JSON)")'),
+    ]);
+    assert.equal(exportRes.status(), 200, `Expected 200 on GET /api/v1/auth/export/, got ${exportRes.status()}`);
+    await page.waitForSelector('text=Downloaded your StudentOS JSON data export.', { timeout: 5000 });
+
     await checkResponsiveNoOverflow(page, '/settings', report);
-    report.push('Settings Connected Accounts Privacy Notice & Escape Close: PASS');
+    report.push('Settings GitHub & LinkedIn OAuth Privacy Notices + JSON Data Export: PASS');
 
     // 13. OAuth Callback Route (/connect/github) honest state validation & responsiveness
     const [cbRes] = await Promise.all([

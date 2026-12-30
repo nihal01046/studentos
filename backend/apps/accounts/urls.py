@@ -14,6 +14,7 @@ urlpatterns = [
     path("password/reset/", views.PasswordResetView.as_view(), name="auth-password-reset"),
     path("password/change/", views.PasswordChangeView.as_view(), name="auth-password-change"),
     path("account/", views.AccountDeleteView.as_view(), name="auth-account-delete"),
+    path("export/", views.DataExportView.as_view(), name="auth-data-export"),
     path("csrf/", views.CsrfTokenView.as_view(), name="auth-csrf"),
     # JWT tokens for API / mobile clients
     path("token/", TokenObtainPairView.as_view(), name="token-obtain-pair"),

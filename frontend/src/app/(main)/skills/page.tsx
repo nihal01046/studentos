@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
@@ -15,6 +15,8 @@ import {
   HelpCircle,
   Trash2,
   BookOpen,
+  Clock,
+  X,
 } from "lucide-react";
 
 const PROVENANCE_CONFIDENCE: Record<string, number> = {
@@ -199,6 +201,117 @@ export default function SkillsPage() {
   const [newSkillLevel, setNewSkillLevel] = useState(50);
   const [newSkillProvenance, setNewSkillProvenance] =
     useState<StudentSkill["provenance"]>("self");
+
+  // Timed Skill Quiz Modal state
+  interface QuizQuestion {
+    index: number;
+    prompt: string;
+    options: string[];
+  }
+  interface QuizPayload {
+    skill_slug: string;
+    skill_name: string;
+    time_limit_seconds: number;
+    pass_threshold_percent: number;
+    quiz_token: string;
+    questions: QuizQuestion[];
+  }
+  interface QuizSubmitResult {
+    skill_slug: string;
+    skill_name: string;
+    correct_count: number;
+    total_questions: number;
+    score: number;
+    passed: boolean;
+    pass_threshold_percent: number;
+    results: Array<{
+      question_index: number;
+      correct: boolean;
+      expected_index: number;
+      selected_index: number;
+      explanation: string;
+    }>;
+  }
+  const [activeQuiz, setActiveQuiz] = useState<QuizPayload | null>(null);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizError, setQuizError] = useState<string | null>(null);
+  const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
+  const [quizRemainingSec, setQuizRemainingSec] = useState(0);
+  const [quizSubmitting, setQuizSubmitting] = useState(false);
+  const [quizResult, setQuizResult] = useState<QuizSubmitResult | null>(null);
+
+  useEffect(() => {
+    if (!activeQuiz && !quizLoading) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setActiveQuiz(null);
+        setQuizLoading(false);
+        setQuizResult(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeQuiz, quizLoading]);
+
+  useEffect(() => {
+    if (!activeQuiz || quizResult || quizRemainingSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setQuizRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeQuiz, quizResult, quizRemainingSec]);
+
+  const openSkillQuiz = async (slug: string) => {
+    setQuizLoading(true);
+    setQuizError(null);
+    setQuizResult(null);
+    setQuizAnswers({});
+    setActiveQuiz(null);
+    try {
+      const q = await apiClient<QuizPayload>(`/api/v1/skills/quiz/${encodeURIComponent(slug)}/`);
+      setActiveQuiz(q);
+      setQuizRemainingSec(q.time_limit_seconds || 900);
+    } catch (err: any) {
+      setQuizError(err?.error?.message || "Unable to load verification quiz.");
+    } finally {
+      setQuizLoading(false);
+    }
+  };
+
+  const submitSkillQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeQuiz) return;
+    const orderedAnswers = activeQuiz.questions.map((q) => quizAnswers[q.index] ?? -1);
+    if (orderedAnswers.some((a) => a < 0)) {
+      setQuizError("Select an answer for every question before submitting.");
+      return;
+    }
+    setQuizSubmitting(true);
+    setQuizError(null);
+    try {
+      const res = await apiClient<QuizSubmitResult>(
+        `/api/v1/skills/quiz/${encodeURIComponent(activeQuiz.skill_slug)}/submit/`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            quiz_token: activeQuiz.quiz_token,
+            answers: orderedAnswers,
+          }),
+        }
+      );
+      setQuizResult(res);
+      if (res.passed) {
+        setStatusMessage(
+          `Verified ${res.skill_name} via timed quiz (${res.score}% — provenance upgraded to Quiz Verified).`
+        );
+        invalidateCareerQueries();
+      }
+    } catch (err: any) {
+      setQuizError(err?.error?.message || "Failed to grade skill quiz.");
+    } finally {
+      setQuizSubmitting(false);
+    }
+  };
 
   const invalidateCareerQueries = () => {
     queryClient.invalidateQueries({ queryKey: ["student-skills"] });
@@ -487,6 +600,14 @@ export default function SkillsPage() {
                               </span>
                             )}
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => void openSkillQuiz(s.skill.slug)}
+                            aria-label={`Verify ${s.skill.name} via quiz`}
+                            className="px-2 py-1 rounded-md border border-[#4338CA]/40 text-[#4338CA] dark:text-[#A5B4FC] hover:bg-indigo-50 dark:hover:bg-indigo-950/30 text-[11px] font-semibold transition-colors"
+                          >
+                            Verify Quiz
+                          </button>
                           <button
                             type="button"
                             onClick={() => deleteSkillMutation.mutate(s.skill.slug)}
@@ -1036,6 +1157,176 @@ export default function SkillsPage() {
 
           <div className="text-[11px] text-muted-foreground text-center border-t border-border pt-4">
             {readiness?.disclaimer}
+          </div>
+        </div>
+      )}
+
+      {/* Timed Skill Quiz Verification Modal */}
+      {(quizLoading || activeQuiz) && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="skill-quiz-title"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setActiveQuiz(null);
+              setQuizLoading(false);
+              setQuizResult(null);
+            }
+          }}
+        >
+          <div className="bg-card text-card-foreground border border-border rounded-xl max-w-2xl w-full p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+              <div>
+                <h3 id="skill-quiz-title" className="text-lg font-bold">
+                  {activeQuiz ? `${activeQuiz.skill_name} Verification Quiz` : "Loading Verification Quiz..."}
+                </h3>
+                {activeQuiz && (
+                  <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-2">
+                    <span>Pass score: {activeQuiz.pass_threshold_percent}% awards 100% Quiz Provenance</span>
+                    <span className="inline-flex items-center gap-1 font-mono font-semibold text-foreground">
+                      <Clock className="w-3.5 h-3.5 text-primary" />
+                      {Math.floor(quizRemainingSec / 60)}:{String(quizRemainingSec % 60).padStart(2, "0")}
+                    </span>
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Close skill quiz dialog"
+                onClick={() => {
+                  setActiveQuiz(null);
+                  setQuizLoading(false);
+                  setQuizResult(null);
+                }}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {quizError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-800 dark:text-red-300"
+              >
+                {quizError}
+              </div>
+            )}
+
+            {quizLoading ? (
+              <p className="text-sm text-muted-foreground py-6 text-center">Generating signed quiz...</p>
+            ) : activeQuiz && quizResult ? (
+              <div className="space-y-4">
+                <div
+                  role="status"
+                  className={`rounded-lg border p-4 text-sm ${
+                    quizResult.passed
+                      ? "border-green-300 bg-green-50 dark:bg-green-950/30 text-green-800 dark:text-green-300"
+                      : "border-amber-300 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300"
+                  }`}
+                >
+                  <p className="font-bold">
+                    {quizResult.passed ? "Quiz Passed — Provenance Verified!" : "Not Yet Passed"} ({quizResult.score}% ·{" "}
+                    {quizResult.correct_count}/{quizResult.total_questions} correct)
+                  </p>
+                  <p className="text-xs mt-1">
+                    {quizResult.passed
+                      ? `Updated ${quizResult.skill_name} to ${quizResult.score}% with verified Quiz provenance.`
+                      : `Review the curriculum study notes and try again cleanly (${quizResult.pass_threshold_percent}% required).`}
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {activeQuiz.questions.map((q) => {
+                    const r = quizResult.results.find((x) => x.question_index === q.index);
+                    return (
+                      <div key={q.index} className="rounded-lg border border-border p-3 text-xs space-y-1">
+                        <p className="font-semibold text-foreground">
+                          Q{q.index + 1}. {q.prompt}
+                        </p>
+                        <p className={r?.correct ? "text-green-700 dark:text-green-400 font-medium" : "text-red-700 dark:text-red-400 font-medium"}>
+                          {r?.correct ? "Correct" : `Incorrect — Correct option: ${q.options[r?.expected_index ?? 0]}`}
+                        </p>
+                        {r?.explanation && <p className="text-muted-foreground">{r.explanation}</p>}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  {!quizResult.passed && (
+                    <button
+                      type="button"
+                      onClick={() => void openSkillQuiz(activeQuiz.skill_slug)}
+                      className="px-3.5 py-2 rounded-lg border border-border text-xs font-semibold hover:bg-muted"
+                    >
+                      Retake Quiz
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveQuiz(null);
+                      setQuizResult(null);
+                    }}
+                    className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : activeQuiz ? (
+              <form onSubmit={submitSkillQuiz} className="space-y-4">
+                {activeQuiz.questions.map((q) => (
+                  <fieldset key={q.index} className="rounded-lg border border-border p-3.5 space-y-2">
+                    <legend className="text-xs font-semibold text-foreground px-1">
+                      {q.index + 1}. {q.prompt}
+                    </legend>
+                    <div className="space-y-1.5">
+                      {q.options.map((opt, optIdx) => (
+                        <label
+                          key={optIdx}
+                          className="flex items-start gap-2 text-xs cursor-pointer rounded p-1.5 hover:bg-muted/60"
+                        >
+                          <input
+                            type="radio"
+                            name={`quiz-q-${q.index}`}
+                            checked={quizAnswers[q.index] === optIdx}
+                            onChange={() =>
+                              setQuizAnswers((prev) => ({ ...prev, [q.index]: optIdx }))
+                            }
+                            className="mt-0.5 text-primary focus-visible:ring-2 focus-visible:ring-primary"
+                          />
+                          <span>{opt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ))}
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveQuiz(null);
+                      setQuizResult(null);
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={quizSubmitting || quizRemainingSec <= 0}
+                    className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                  >
+                    {quizSubmitting ? "Grading..." : "Submit Quiz"}
+                  </button>
+                </div>
+              </form>
+            ) : null}
           </div>
         </div>
       )}
