@@ -31,7 +31,7 @@ class APIRootView(APIView):
     def get(self, request):
         return Response(
             {
-                "service": "StudentOS API",
+                "service": "GO StudentOS API",
                 "status": "ok",
                 "version": "1.0.0",
                 "docs": "/api/docs/",

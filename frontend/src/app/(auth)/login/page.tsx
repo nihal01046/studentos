@@ -42,7 +42,7 @@ export default function LoginPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold tracking-tight">Sign in to StudentOS</h2>
+        <h2 className="text-xl font-bold tracking-tight">Sign in to GO StudentOS</h2>
         <p className="text-sm text-muted-foreground mt-1">
           Continue building your career roadmap.
         </p>

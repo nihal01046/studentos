@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAVIGATION_ITEMS, NavItem } from "@/lib/constants";
 import { PhaseBadge } from "./PhaseBadge";
-import { Sparkles, X, Info } from "lucide-react";
+import { BrandLogo } from "./BrandLogo";
+import { X, Info } from "lucide-react";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -18,16 +19,13 @@ export function Sidebar() {
         aria-label="Main Navigation"
       >
         {/* Brand */}
-        <div className="flex items-center gap-2.5 px-6 h-16 border-b border-border">
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground shadow-sm">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <span className="font-bold text-lg tracking-tight">StudentOS</span>
-            <span className="text-[10px] block text-muted-foreground uppercase tracking-widest font-semibold">
-              Career OS
-            </span>
-          </div>
+        <div className="flex items-center px-5 h-16 border-b border-border">
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+          >
+            <BrandLogo variant="wordmark" size="md" priority />
+          </Link>
         </div>
 
         {/* Navigation list */}
@@ -73,11 +71,14 @@ export function Sidebar() {
 
         {/* Footer info */}
         <div className="p-4 border-t border-border">
-          <div className="text-xs text-muted-foreground space-y-1">
-            <p className="font-medium text-foreground">Deterministic Career OS</p>
-            <p className="text-[11px] leading-relaxed">
-              Real data only. Deterministic calculations.
-            </p>
+          <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
+            <BrandLogo variant="mark" size="sm" />
+            <div className="min-w-0">
+              <p className="font-medium text-foreground truncate">Deterministic Career OS</p>
+              <p className="text-[11px] leading-snug">
+                Real data only. No fake scores.
+              </p>
+            </div>
           </div>
         </div>
       </aside>

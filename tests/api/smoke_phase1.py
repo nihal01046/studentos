@@ -1,5 +1,5 @@
 """
-StudentOS Phase 1 API Smoke Test Script
+GO StudentOS Phase 1 API Smoke Test Script
 Uses Python standard library (urllib) to run end-to-end against live Django server.
 """
 
@@ -47,7 +47,7 @@ class HttpClient:
 
 def run_smoke():
     print("=" * 65)
-    print("StudentOS Phase 1 — Automated API Smoke Verification")
+    print("GO StudentOS Phase 1 — Automated API Smoke Verification")
     print("=" * 65)
 
     client = HttpClient()

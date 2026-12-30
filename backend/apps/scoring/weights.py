@@ -1,5 +1,5 @@
 """
-StudentOS Pure Scoring Configuration & Weights
+GO StudentOS Pure Scoring Configuration & Weights
 Architecture constraint: ZERO imports from Django or the database.
 """
 

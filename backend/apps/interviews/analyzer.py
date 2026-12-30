@@ -1,5 +1,5 @@
 """
-StudentOS Input-Analyzing Interview & Mentor Response Engine
+GO StudentOS Input-Analyzing Interview & Mentor Response Engine
 Pure Python input analysis — inspects the candidate's/student's actual words,
 technical/behavioral concepts, trade-offs, structure, and gaps without predefined
 canned chat replies or external LLM fabrication.

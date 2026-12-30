@@ -36,7 +36,6 @@ INSTALLED_APPS = [
     "apps.roadmap.apps.RoadmapConfig",
     "apps.academics.apps.AcademicsConfig",
     "apps.resumes.apps.ResumesConfig",
-    "apps.jobs.apps.JobsConfig",
     "apps.interviews.apps.InterviewsConfig",
     "apps.github_portfolio.apps.GithubPortfolioConfig",
     "apps.analytics.apps.AnalyticsConfig",
@@ -204,7 +203,7 @@ SIMPLE_JWT = {
 
 # drf-spectacular OpenAPI Settings
 SPECTACULAR_SETTINGS = {
-    "TITLE": "StudentOS API",
+    "TITLE": "GO StudentOS API",
     "DESCRIPTION": "Career operating system API for college students.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
@@ -233,7 +232,7 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 # Email delivery defaults (override in dev/prod)
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "StudentOS <no-reply@studentos.local>")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "GO StudentOS <no-reply@studentos.local>")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 
 _frontend_parsed = urlparse(FRONTEND_URL)

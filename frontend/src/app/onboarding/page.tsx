@@ -9,6 +9,7 @@ import { OnboardingSummary } from "@/lib/types";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import {
   CheckCircle2,
   ChevronRight,
@@ -222,7 +223,13 @@ export default function OnboardingPage() {
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
+          <div className="space-y-2">
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+            >
+              <BrandLogo variant="wordmark" size="sm" priority />
+            </Link>
             <h1 className="text-2xl font-bold tracking-tight">Student Profile Setup</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
               15-step career profile. Resumable at any point across sessions.
@@ -620,7 +627,7 @@ export default function OnboardingPage() {
               <div className="space-y-4">
                 <Input
                   label="Project Title"
-                  placeholder="e.g. StudentOS Career Dashboard"
+                  placeholder="e.g. GO StudentOS Career Dashboard"
                   value={stepData.project_title || ""}
                   onChange={(e) => setStepData({ ...stepData, project_title: e.target.value })}
                 />

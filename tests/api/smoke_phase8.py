@@ -1,5 +1,5 @@
 """
-StudentOS Phase 8 Smoke Verification Script
+GO StudentOS Phase 8 Smoke Verification Script
 Tests GitHub Portfolio synchronization, deterministic repository relevance scoring,
 featured repository toggling, project recommendations, and readiness loop closure.
 """
@@ -51,7 +51,7 @@ class HttpClient:
 
 def run_smoke():
     print("=" * 65)
-    print("StudentOS Phase 8 — Automated API Smoke Verification")
+    print("GO StudentOS Phase 8 — Automated API Smoke Verification")
     print("=" * 65)
 
     client = HttpClient()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# StudentOS PostgreSQL Backup & DPDP Retention Script
+# GO StudentOS PostgreSQL Backup & DPDP Retention Script
 # Usage: ./scripts/backup_postgres.sh
 # Requires: PGHOST, PGUSER, PGDATABASE (or DATABASE_URL), BACKUP_DIR, BACKUP_RETENTION_DAYS
 

@@ -1,5 +1,5 @@
 """
-StudentOS Careers & Readiness Views
+GO StudentOS Careers & Readiness Views
 """
 
 from django.db import transaction

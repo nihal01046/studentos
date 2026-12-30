@@ -1,5 +1,5 @@
 """
-StudentOS Institutional & College Aggregate Analytics
+GO StudentOS Institutional & College Aggregate Analytics
 Computes privacy-preserving cohort readiness distributions, top skill gaps,
 placement drive funnels, and platform administrative metrics.
 Pure deterministic aggregation. Zero LLM guessing.
@@ -13,7 +13,6 @@ from apps.accounts.models import User
 from apps.careers.models import StudentSkill
 from apps.careers.selectors import get_gap_analysis_for_profile, get_readiness_for_profile
 from apps.interviews.models import DSASubmission, InterviewSession
-from apps.jobs.models import JobApplication, VerifiedJob
 from apps.resumes.models import Resume
 from apps.students.models import StudentProfile
 
@@ -131,8 +130,6 @@ def get_system_admin_metrics() -> Dict[str, Any]:
     total_users = User.objects.filter(deleted_at__isnull=True).count()
     total_students = StudentProfile.objects.filter(deleted_at__isnull=True).count()
     total_resumes = Resume.objects.filter(deleted_at__isnull=True).count()
-    total_jobs = VerifiedJob.objects.filter(deleted_at__isnull=True, is_active=True).count()
-    total_applications = JobApplication.objects.filter(deleted_at__isnull=True).count()
     total_interviews = InterviewSession.objects.filter(deleted_at__isnull=True).count()
     total_dsa_submissions = DSASubmission.objects.count()
     total_drives = CollegePlacementDrive.objects.filter(deleted_at__isnull=True).count()
@@ -145,8 +142,6 @@ def get_system_admin_metrics() -> Dict[str, Any]:
         "total_student_profiles": total_students,
         "total_resumes_analyzed": total_resumes,
         "total_resumes_generated": total_resumes,
-        "total_verified_jobs": total_jobs,
-        "total_job_applications": total_applications,
         "total_interviews_conducted": total_interviews,
         "total_mock_interviews": total_interviews,
         "total_dsa_submissions": total_dsa_submissions,

@@ -15,7 +15,6 @@ import {
   Sparkles,
   BarChart3,
   ShieldAlert,
-  ArrowUpRight,
   TrendingUp,
   Activity,
   FileText,
@@ -81,8 +80,6 @@ interface AdminMetrics {
   total_resumes_generated: number;
   total_mock_interviews: number;
   total_dsa_submissions: number;
-  total_verified_jobs: number;
-  total_job_applications: number;
   total_placement_drives: number;
   total_drive_applications: number;
 }
@@ -842,30 +839,6 @@ export default function CollegeTPOPage() {
                       </div>
                       <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-50 mt-2">
                         {adminMetrics.total_dsa_submissions}
-                      </p>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="border-neutral-200 dark:border-neutral-800">
-                    <CardContent className="p-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-neutral-500">Verified Jobs</span>
-                        <Briefcase className="w-4 h-4 text-cyan-500" />
-                      </div>
-                      <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-50 mt-2">
-                        {adminMetrics.total_verified_jobs}
-                      </p>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="border-neutral-200 dark:border-neutral-800">
-                    <CardContent className="p-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-neutral-500">Job Applications</span>
-                        <ArrowUpRight className="w-4 h-4 text-rose-500" />
-                      </div>
-                      <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-50 mt-2">
-                        {adminMetrics.total_job_applications}
                       </p>
                     </CardContent>
                   </Card>

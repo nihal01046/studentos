@@ -103,7 +103,7 @@ function ConnectCallbackInner() {
           {providerLabel || "Account"} Connection
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Completing OAuth verification and updating your linked StudentOS profile.
+          Completing OAuth verification and updating your linked GO StudentOS profile.
         </p>
       </div>
 

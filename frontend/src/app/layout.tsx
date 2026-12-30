@@ -3,7 +3,7 @@ import "./globals.css";
 import { Providers } from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: "StudentOS — Career Operating System",
+  title: "GO StudentOS — Career Operating System",
   description:
     "A deterministic career operating system for Indian college students. Answer one question at any moment: What should I do next?",
 };

@@ -22,7 +22,6 @@ urlpatterns = [
     path("api/v1/", include("apps.roadmap.urls")),
     path("api/v1/", include("apps.academics.urls")),
     path("api/v1/", include("apps.resumes.urls")),
-    path("api/v1/", include("apps.jobs.urls")),
     path("api/v1/", include("apps.interviews.urls")),
     path("api/v1/github/", include("apps.github_portfolio.urls")),
     path("api/v1/analytics/", include("apps.analytics.urls")),

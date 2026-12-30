@@ -1,5 +1,5 @@
 """
-StudentOS Phase 3 Smoke Verification Script
+GO StudentOS Phase 3 Smoke Verification Script
 Tests Roadmap Generation, Daily 3 Actions, and Task Event Lifecycle.
 """
 
@@ -46,7 +46,7 @@ class HttpClient:
 
 def run_smoke():
     print("=" * 65)
-    print("StudentOS Phase 3 — Automated API Smoke Verification")
+    print("GO StudentOS Phase 3 — Automated API Smoke Verification")
     print("=" * 65)
 
     client = HttpClient()

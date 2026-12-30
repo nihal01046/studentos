@@ -1,5 +1,5 @@
 """
-StudentOS Phase 7 Smoke Verification Script
+GO StudentOS Phase 7 Smoke Verification Script
 Tests Technical Interview Simulator, Deterministic Rubric Scoring, DSA Problem Tracker,
 and Grounded AI Mentor Conversations with Readiness component feedback.
 """
@@ -51,7 +51,7 @@ class HttpClient:
 
 def run_smoke():
     print("=" * 65)
-    print("StudentOS Phase 7 — Automated API Smoke Verification")
+    print("GO StudentOS Phase 7 — Automated API Smoke Verification")
     print("=" * 65)
 
     client = HttpClient()

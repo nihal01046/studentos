@@ -1,5 +1,5 @@
 """
-StudentOS Phase 9 Smoke Verification Script
+GO StudentOS Phase 9 Smoke Verification Script
 Tests Analytics, Daily Rollups, Streak Tracking, 7d/30d Velocity Metrics,
 and Activity Calendar Matrix.
 """
@@ -52,7 +52,7 @@ class HttpClient:
 
 def run_smoke():
     print("=" * 65)
-    print("StudentOS Phase 9 — Automated API Smoke Verification")
+    print("GO StudentOS Phase 9 — Automated API Smoke Verification")
     print("=" * 65)
 
     client = HttpClient()

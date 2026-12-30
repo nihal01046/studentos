@@ -1,5 +1,5 @@
 """
-StudentOS Careers, Skills, and Readiness URL Configuration
+GO StudentOS Careers, Skills, and Readiness URL Configuration
 """
 
 from django.urls import path

@@ -1,5 +1,5 @@
 """
-StudentOS Phase 2 Smoke Verification Script
+GO StudentOS Phase 2 Smoke Verification Script
 Pure standard library (urllib) test against live Django server.
 Tests Skills, Gaps, Readiness, Snapshots, Honesty Rules, and Data Isolation.
 """
@@ -48,7 +48,7 @@ class HttpClient:
 
 def run_smoke():
     print("=" * 65)
-    print("StudentOS Phase 2 — Automated API Smoke Verification")
+    print("GO StudentOS Phase 2 — Automated API Smoke Verification")
     print("=" * 65)
 
     client = HttpClient()

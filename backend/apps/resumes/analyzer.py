@@ -1,5 +1,5 @@
 """
-StudentOS Deterministic Resume ATS & Section Analyzer
+GO StudentOS Deterministic Resume ATS & Section Analyzer
 Zero LLM hallucination. Pure deterministic scoring based on section presence, metrics, and keyword coverage.
 """
 

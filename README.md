@@ -1,8 +1,15 @@
-# StudentOS 🚀
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/logos/logo-wordmark-dark.png">
+    <img alt="GO StudentOS" src="frontend/public/logos/logo-wordmark-light.png" width="320">
+  </picture>
+</p>
+
+# GO StudentOS 🚀
 
 > **The Career Operating System for Indian College Students** (BCA, BSc CS, BTech, MCA).
 
-StudentOS bridges the gap between academic curriculum and high-growth tech careers. Built with deterministic scoring engines, an ATS-friendly resume builder, grounded AI mentoring, verified job matching, technical interview simulators, and institutional cohort analytics for colleges and TPOs.
+GO StudentOS bridges the gap between academic curriculum and high-growth tech careers. Built with deterministic scoring engines, an ATS-friendly resume builder, grounded AI mentoring, technical interview simulators, and institutional cohort analytics for colleges and TPOs.
 
 ---
 
@@ -41,7 +48,6 @@ StudentOS bridges the gap between academic curriculum and high-growth tech caree
 | **Phase 4** | **Academics & Exam Planner** | Semester units, exams, assignments, revision planner, and unified urgency deadlines. |
 | **Phase 4.5** | **MVP Gate** | 11-rule automated honesty contract audit passing with zero violations. |
 | **Phase 5** | **Resume Builder & ATS** | ATS score calculator, target role optimization, bullet formatting, PDF export. |
-| **Phase 6** | **Verified Jobs & Applications** | Direct listings from verified tech employers, deterministic match scoring, funnel tracking. |
 | **Phase 7** | **Interview & Grounded AI** | Rubric interview simulator, DSA judge with seeded challenges, grounded AI mentor. |
 | **Phase 8** | **GitHub Portfolio Hub** | Repository analysis (README, skills, rigour), role alignment, grounded project blueprints. |
 | **Phase 9** | **Velocity & Analytics** | Daily rollups, consecutive multi-day streaks, 7d/30d velocity pacing, 30-day activity matrix. |

@@ -1,17 +1,18 @@
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, ShieldCheck, Target, Terminal } from "lucide-react";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 
 export default function LandingPage() {
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       {/* Navbar */}
-      <header className="h-16 border-b border-border px-6 flex items-center justify-between max-w-6xl mx-auto w-full">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold text-sm">
-            OS
-          </div>
-          <span className="font-bold text-lg tracking-tight">StudentOS</span>
-        </div>
+      <header className="h-16 border-b border-border px-4 sm:px-6 flex items-center justify-between max-w-6xl mx-auto w-full gap-3">
+        <Link
+          href="/"
+          className="inline-flex items-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+        >
+          <BrandLogo variant="wordmark" size="md" priority />
+        </Link>
         <div className="flex items-center gap-4">
           <Link
             href="/login"
@@ -41,7 +42,7 @@ export default function LandingPage() {
         </h1>
 
         <p className="text-lg text-muted-foreground max-w-2xl mb-8 leading-relaxed">
-          StudentOS answers one practical question at every point in your degree:
+          GO StudentOS answers one practical question at every point in your degree:
           <strong className="text-foreground font-semibold"> "What should I do next?"</strong> No buzzwords, no AI hype, and no invented job listings.
         </p>
 
@@ -89,7 +90,7 @@ export default function LandingPage() {
 
       {/* Footer */}
       <footer className="border-t border-border py-6 px-6 text-center text-xs text-muted-foreground">
-        <p>Built for BCA, BSc CS, BTech, and MCA students. Grounded in reality.</p>
+        <p>Built for students. Grounded in reality.</p>
       </footer>
     </div>
   );

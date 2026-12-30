@@ -479,7 +479,7 @@ export default function ResumePage() {
                 <FileText className="w-8 h-8 text-muted-foreground mx-auto" />
                 <h2 className="text-sm font-semibold text-foreground">ATS Score: Not Measured Yet</h2>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Save your drafted resume to compute a deterministic ATS breakdown. StudentOS never estimates or displays a score without saved resume text.
+                  Save your drafted resume to compute a deterministic ATS breakdown. GO StudentOS never estimates or displays a score without saved resume text.
                 </p>
               </div>
             )}

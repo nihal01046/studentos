@@ -1,5 +1,5 @@
 """
-Real GitHub REST API client for StudentOS portfolio synchronization.
+Real GitHub REST API client for GO StudentOS portfolio synchronization.
 Zero fabricated repositories. Fails honestly on invalid usernames, API failures, or rate limits.
 """
 
@@ -41,7 +41,7 @@ def validate_github_username(username: str) -> str:
 
 def _github_get_json(url: str, timeout: int = 8) -> Tuple[Any, Dict[str, str]]:
     headers = {
-        "User-Agent": "StudentOS-Portfolio-Sync/1.0",
+        "User-Agent": "GO-StudentOS-Portfolio-Sync/1.0",
         "Accept": "application/vnd.github+json",
     }
     token = os.environ.get("GITHUB_TOKEN", "").strip()

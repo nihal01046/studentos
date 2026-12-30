@@ -234,12 +234,12 @@ export default function SettingsPage() {
                   const a = document.createElement("a");
                   const datePart = new Date().toISOString().slice(0, 10);
                   a.href = url;
-                  a.download = `studentos-data-export-${datePart}.json`;
+                  a.download = `go-studentos-data-export-${datePart}.json`;
                   document.body.appendChild(a);
                   a.click();
                   a.remove();
                   URL.revokeObjectURL(url);
-                  setExportMsg("Downloaded your StudentOS JSON data export.");
+                  setExportMsg("Downloaded your GO StudentOS JSON data export.");
                 } catch (err: any) {
                   setExportErr(err?.error?.message || "Failed to export account data.");
                 } finally {
@@ -294,7 +294,7 @@ export default function SettingsPage() {
               </div>
               <div>
                 <h3 id="delete-dialog-title" className="font-bold text-base text-red-600 dark:text-red-400">
-                  Delete StudentOS Account
+                  Delete GO StudentOS Account
                 </h3>
                 <p className="text-xs text-muted-foreground">This action cannot be undone.</p>
               </div>

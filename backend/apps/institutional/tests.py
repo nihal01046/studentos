@@ -25,7 +25,7 @@ class InstitutionalAggregatorUnitTests(TestCase):
         self.assertIn("total_users", metrics)
         self.assertIn("total_students", metrics)
         self.assertIn("total_resumes_analyzed", metrics)
-        self.assertIn("total_verified_jobs", metrics)
+        self.assertIn("total_placement_drives", metrics)
 
 
 class InstitutionalAPITests(TestCase):

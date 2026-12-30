@@ -1,5 +1,5 @@
 """
-StudentOS Deterministic GitHub Portfolio & Repository Relevance Engine
+GO StudentOS Deterministic GitHub Portfolio & Repository Relevance Engine
 Pure, deterministic unit-tested functions. Zero LLM guessing.
 """
 

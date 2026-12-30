@@ -41,7 +41,7 @@ async function main() {
       assert.equal(payload.success, true);
       assert.equal(payload.message, 'API is running successfully');
       assert.equal(payload.data.status, 'ok');
-      assert.equal(payload.data.service, 'StudentOS API');
+      assert.equal(payload.data.service, 'GO StudentOS API');
       results.push({ endpoint: '/', status: resp.status(), detail: payload.message });
     }
 
@@ -92,7 +92,7 @@ async function main() {
       const dlPath = await download.path();
       const schemaText = fs.readFileSync(dlPath, 'utf-8');
       assert(schemaText.includes('openapi:'), 'Missing openapi: header in /api/schema/');
-      assert(schemaText.includes('StudentOS API'), 'Missing StudentOS API title in /api/schema/');
+      assert(schemaText.includes('GO StudentOS API'), 'Missing GO StudentOS API title in /api/schema/');
       assert(schemaText.includes('/api/v1/auth/csrf/'), 'Missing /api/v1/ paths in /api/schema/');
       results.push({ endpoint: '/api/schema/', status: schemaStatus, detail: `OpenAPI YAML (${schemaText.length} bytes)` });
     }

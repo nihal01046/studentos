@@ -32,7 +32,7 @@ from apps.students.models import StudentProfile
 
 from .social_models import ConsentRecord, LinkedProfile
 
-NOTICE_VERSION = "2"  # Raise whenever any privacy notice text changes.
+NOTICE_VERSION = "3"  # Raise whenever any privacy notice text changes.
 
 NOTICES = {
     "github": (
@@ -43,7 +43,7 @@ NOTICES = {
     "linkedin": (
         "We collect your LinkedIn ID, full name, email address, and profile "
         "picture link using OpenID Connect to verify and link your account "
-        "to your StudentOS profile. We keep it until you disconnect or delete it."
+        "to your GO StudentOS profile. We keep it until you disconnect or delete it."
     ),
 }
 
@@ -63,7 +63,7 @@ PROVIDERS = {
     },
 }
 
-# GitHub language name -> StudentOS career roadmap skill slug
+# GitHub language name -> GO StudentOS career roadmap skill slug
 LANGUAGE_SLUGS = {
     "Python": "python",
     "JavaScript": "javascript",
@@ -100,7 +100,7 @@ def get_notice_details(provider: str) -> dict:
     if provider == "linkedin":
         what = "LinkedIn: LinkedIn ID, name, email address, and profile picture link."
         sharing = (
-            "Stored in the StudentOS application database. Requests go directly to LinkedIn "
+            "Stored in the GO StudentOS application database. Requests go directly to LinkedIn "
             "(linkedin.com / api.linkedin.com) using a one-time OAuth token that is never saved."
         )
         revoke_place = "LinkedIn permitted services settings"
@@ -110,15 +110,15 @@ def get_notice_details(provider: str) -> dict:
             "(read-only public profile access)."
         )
         sharing = (
-            "Stored in the StudentOS application database. API requests go directly to GitHub "
+            "Stored in the GO StudentOS application database. API requests go directly to GitHub "
             "(github.com and api.github.com) using a one-time OAuth token that is never saved."
         )
         revoke_place = "GitHub settings"
 
     return {
-        "who_we_are": f"StudentOS Career Platform (contact: {contact})",
+        "who_we_are": f"GO StudentOS Career Platform (contact: {contact})",
         "what_we_collect": what,
-        "why": "To show your skills and career roadmap, and to link your external account to your StudentOS profile.",
+        "why": "To show your skills and career roadmap, and to link your external account to your GO StudentOS profile.",
         "sharing": sharing,
         "how_long": (
             "Stored until you disconnect the account or delete your connected data. "
@@ -172,7 +172,7 @@ def get_json(url: str, token: str):
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
-            "User-Agent": "StudentOS-OAuth/1.0",
+            "User-Agent": "GO-StudentOS-OAuth/1.0",
         },
         method="GET",
     )
@@ -193,7 +193,7 @@ def _post_form_json(url: str, data: dict) -> dict:
         headers={
             "Accept": "application/json",
             "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "StudentOS-OAuth/1.0",
+            "User-Agent": "GO-StudentOS-OAuth/1.0",
         },
         method="POST",
     )

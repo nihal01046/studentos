@@ -1,4 +1,4 @@
-name: StudentOS CI
+name: GO StudentOS CI
 
 on:
   push:

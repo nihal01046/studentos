@@ -333,7 +333,6 @@ class DataExportView(APIView):
             InterviewSession,
             MentorConversation,
         )
-        from apps.jobs.models import JobApplication
         from apps.resumes.models import Resume
         from apps.roadmap.models import Roadmap
         from apps.students.models import StudentProfile
@@ -384,7 +383,6 @@ class DataExportView(APIView):
                 }
                 for cr in ConsentRecord.objects.filter(user=u).order_by("-given_at")
             ],
-            "job_applications": [],
             "drive_applications": [],
             "analytics": {"streak": None, "daily_rollups": []},
         }
@@ -601,18 +599,6 @@ class DataExportView(APIView):
                         for repo in GitHubRepository.objects.filter(github_profile=gh_prof, deleted_at__isnull=True)
                     ],
                 }
-
-            export_payload["job_applications"] = [
-                {
-                    "job_title": ja.job.title,
-                    "company_name": ja.job.company_name,
-                    "status": ja.status,
-                    "applied_date": ja.applied_date.isoformat() if ja.applied_date else None,
-                    "match_score": ja.match_score,
-                    "notes": ja.notes,
-                }
-                for ja in JobApplication.objects.filter(profile=profile, deleted_at__isnull=True).select_related("job")
-            ]
 
             export_payload["drive_applications"] = [
                 {

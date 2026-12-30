@@ -1,4 +1,4 @@
-# StudentOS API Documentation (Phase 1)
+# GO StudentOS API Documentation (Phase 1)
 
 Base URL: `/api/v1`
 

@@ -1,5 +1,5 @@
 """
-Isolated Multi-Language DSA Code Execution Judge for StudentOS.
+Isolated Multi-Language DSA Code Execution Judge for GO StudentOS.
 Never executes arbitrary student code inside the main Django process.
 If no isolated sandbox runtime (Docker) is configured/available, fails honestly with JudgeUnavailableError.
 """

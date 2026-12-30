@@ -1,5 +1,5 @@
 """
-StudentOS Careers Serializers
+GO StudentOS Careers Serializers
 """
 
 from rest_framework import serializers

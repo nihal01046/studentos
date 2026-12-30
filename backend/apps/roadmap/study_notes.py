@@ -1,5 +1,5 @@
 """
-StudentOS Curated Career Roadmap Study Notes Reference
+GO StudentOS Curated Career Roadmap Study Notes Reference
 Zero ORM imports. Pure deterministic curriculum reference.
 Skills are studied via structured written study notes, key code notes, practice
 projects, and interview Q&As rather than external video links.

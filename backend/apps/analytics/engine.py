@@ -1,5 +1,5 @@
 """
-StudentOS Deterministic Analytics & Velocity Engine
+GO StudentOS Deterministic Analytics & Velocity Engine
 Computes streaks, velocities, activity matrices, and readiness trajectories.
 Pure deterministic functions. Zero LLM guessing.
 """

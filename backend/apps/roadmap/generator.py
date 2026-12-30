@@ -1,5 +1,5 @@
 """
-StudentOS Deterministic Roadmap & Daily Execution Engine
+GO StudentOS Deterministic Roadmap & Daily Execution Engine
 Generates milestones and tasks purely from gap analysis.
 Deterministic: Identical profile inputs always generate identical roadmap.
 Daily task load strictly respects daily_study_minutes.

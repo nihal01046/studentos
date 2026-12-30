@@ -63,7 +63,7 @@ class ResumeTests(TestCase):
         Databases: PostgreSQL
 
         Projects
-        1. StudentOS Career Platform
+        1. GO StudentOS Career Platform
         - Architected high-performance Django REST backend serving 500+ requests per second.
         - Reduced API latency by 35% through database index optimization and connection pooling.
         """

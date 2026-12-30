@@ -1,5 +1,5 @@
 """
-StudentOS Careers Database Selectors
+GO StudentOS Careers Database Selectors
 Pure queries that bridge Django ORM and pure scoring engines (apps.scoring).
 """
 

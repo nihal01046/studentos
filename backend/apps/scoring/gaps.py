@@ -1,5 +1,5 @@
 """
-StudentOS Pure Gap Analysis Engine
+GO StudentOS Pure Gap Analysis Engine
 Zero ORM imports. Pure deterministic functions taking dataclasses and returning plain dicts.
 """
 

@@ -1,4 +1,4 @@
-# StudentOS Database Schema (Phase 1)
+# GO StudentOS Database Schema (Phase 1)
 
 All tables use UTC timestamps, named indexes, named check constraints, and soft-delete for user-managed data.
 

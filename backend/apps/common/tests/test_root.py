@@ -11,7 +11,7 @@ class RootAndPublicRoutesTests(TestCase):
         payload = json.loads(response.content.decode("utf-8"))
         self.assertTrue(payload["success"])
         self.assertEqual(payload["message"], "API is running successfully")
-        self.assertEqual(payload["data"]["service"], "StudentOS API")
+        self.assertEqual(payload["data"]["service"], "GO StudentOS API")
         self.assertEqual(payload["data"]["status"], "ok")
         self.assertEqual(payload["data"]["docs"], "/api/docs/")
         self.assertEqual(payload["data"]["schema"], "/api/schema/")

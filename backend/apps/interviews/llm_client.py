@@ -1,10 +1,10 @@
 """
-Optional LLM Advisory Client for StudentOS Mock Interviews & Career Mentor.
+Optional LLM Advisory Client for GO StudentOS Mock Interviews & Career Mentor.
 
 Ground rules strictly enforced:
 1. Never computes, alters, or generates numeric readiness/rubric scores.
 2. Never writes directly to the database.
-3. Only proposes grounded natural-language guidance constrained to verified StudentOS context.
+3. Only proposes grounded natural-language guidance constrained to verified GO StudentOS context.
 4. Falls back transparently to None when no API key (GEMINI_API_KEY / OPENAI_API_KEY) is configured.
 """
 
@@ -62,7 +62,7 @@ def _call_openai(prompt: str) -> Optional[str]:
                 {
                     "role": "system",
                     "content": (
-                        "You are StudentOS's strict, factual technical interviewer/mentor. "
+                        "You are GO StudentOS's strict, factual technical interviewer/mentor. "
                         "Never invent scores, companies, repositories, or user achievements not explicitly in context."
                     ),
                 },
@@ -145,16 +145,16 @@ def generate_llm_mentor_response(
 ) -> Optional[str]:
     """
     Optionally phrases grounded mentor advice using the configured LLM while strictly
-    constraining facts and metrics to StudentOS's precomputed deterministic analysis.
+    constraining facts and metrics to GO StudentOS's precomputed deterministic analysis.
     """
     if not is_llm_configured():
         return None
 
     prompt = (
-        "Using ONLY the verified StudentOS facts below, answer the student's question in 3-5 concise, practical sentences. "
+        "Using ONLY the verified GO StudentOS facts below, answer the student's question in 3-5 concise, practical sentences. "
         "Do NOT invent any score, percentage, company, certification, project, or job offer.\n\n"
         f"Student Question: {query[:800]}\n"
-        f"Verified StudentOS Grounded Context:\n{grounded_advice}\n"
+        f"Verified GO StudentOS Grounded Context:\n{grounded_advice}\n"
         f"Verified Citations: {json.dumps(citations)}"
     )
     return _invoke_configured_llm(prompt)

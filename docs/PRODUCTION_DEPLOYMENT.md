@@ -1,4 +1,4 @@
-# StudentOS Production Deployment Checklist
+# GO StudentOS Production Deployment Checklist
 
 ## 1. PostgreSQL & Environment Secrets
 Configure secrets exclusively via environment variables or a secret manager (never commit `.env`):
@@ -11,7 +11,7 @@ Configure secrets exclusively via environment variables or a secret manager (nev
 ## 2. Transactional Email (Verification & Password Resets)
 Configure verified SMTP credentials + SPF/DKIM/DMARC records:
 - `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS=True`
-- `DEFAULT_FROM_EMAIL="StudentOS <no-reply@your-domain>"`
+- `DEFAULT_FROM_EMAIL="GO StudentOS <no-reply@your-domain>"`
 - `NEXT_PUBLIC_SUPPORT_EMAIL="privacy@your-domain"`
 
 ## 3. Production OAuth Apps & Secret Rotation

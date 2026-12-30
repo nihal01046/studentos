@@ -835,7 +835,7 @@ export default function InterviewPage() {
               <div className="rounded-lg border border-dashed border-border bg-muted/20 p-6 text-center space-y-1.5">
                 <p className="text-xs font-semibold text-foreground">No mentor messages yet</p>
                 <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
-                  Every reply is computed dynamically from your question and your real StudentOS profile (Skills &amp; Gaps, Study Notes, Resume ATS, GitHub, and Interview scores).
+                  Every reply is computed dynamically from your question and your real GO StudentOS profile (Skills &amp; Gaps, Study Notes, Resume ATS, GitHub, and Interview scores).
                 </p>
               </div>
             ) : (

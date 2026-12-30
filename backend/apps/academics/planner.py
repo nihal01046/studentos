@@ -1,5 +1,5 @@
 """
-StudentOS Academic Planner & Deadlines Engine
+GO StudentOS Academic Planner & Deadlines Engine
 Deterministic exam revision plan generation. AI narrates only, never decides values.
 """
 

@@ -1,7 +1,7 @@
 """
-StudentOS Deterministic Interview Rubrics & Input-Analyzing Grounded Mentor
+GO StudentOS Deterministic Interview Rubrics & Input-Analyzing Grounded Mentor
 Evaluates interview transcripts and mentor questions by analyzing the candidate's
-actual written input alongside verified StudentOS data (zero LLM guessing,
+actual written input alongside verified GO StudentOS data (zero LLM guessing,
 zero static predefined chat replies).
 """
 
@@ -242,7 +242,7 @@ def _find_mentioned_skills(query_lower: str) -> List[dict]:
 def generate_grounded_mentor_advice(profile: StudentProfile, query: str) -> dict:
     """
     Analyzes the student's actual question/input, identifies mentioned skills, pasted practice answers,
-    and module intents, and synthesizes a non-canned grounded response from StudentOS records.
+    and module intents, and synthesizes a non-canned grounded response from GO StudentOS records.
     """
     text = (query or "").strip()
     query_lower = text.lower()
@@ -415,7 +415,7 @@ def generate_grounded_mentor_advice(profile: StudentProfile, query: str) -> dict
         if not role:
             sections.append(
                 f"Current Profile Baseline: No target career role selected yet, and your Job Readiness Score is {readiness_score}/100 ({confidence} confidence). "
-                "Choose a target role in Skills & Gaps so StudentOS can compute your role-match gaps and prioritized actions."
+                "Choose a target role in Skills & Gaps so GO StudentOS can compute your role-match gaps and prioritized actions."
             )
         else:
             weakest = readiness.get("weakest")
@@ -450,7 +450,7 @@ def generate_grounded_mentor_advice(profile: StudentProfile, query: str) -> dict
 
     return {
         "mode": "deterministic",
-        "mode_notice": "Input-analyzing deterministic guidance grounded in your StudentOS records (no external LLM configured).",
+        "mode_notice": "Input-analyzing deterministic guidance grounded in your GO StudentOS records (no external LLM configured).",
         "advice": advice,
         "citations": citations,
     }

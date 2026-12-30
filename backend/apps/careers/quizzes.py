@@ -1,5 +1,5 @@
 """
-StudentOS Deterministic Skill Verification Quiz Engine.
+GO StudentOS Deterministic Skill Verification Quiz Engine.
 Generates verifiable MCQs grounded strictly in STUDY_NOTES_DATA + curated core banks.
 Uses cryptographic signing (django.core.signing) with single-use nonces so clients
 cannot inspect or forge expected answers prior to submission.

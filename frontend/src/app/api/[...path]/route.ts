@@ -87,7 +87,7 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]) {
         success: false,
         error: {
           code: "BACKEND_UNAVAILABLE",
-          message: "Unable to reach the StudentOS backend server. Please check that Django is running.",
+          message: "Unable to reach the GO StudentOS backend server. Please check that Django is running.",
           details: {},
         },
       },

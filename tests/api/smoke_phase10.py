@@ -1,5 +1,5 @@
 """
-StudentOS Phase 10 Smoke Verification Script
+GO StudentOS Phase 10 Smoke Verification Script
 Tests Institutional & College Placement Officer Dashboards, Cohort Analytics,
 Campus Placement Drives, Drive Applications, and System Admin Metrics.
 """
@@ -58,7 +58,7 @@ def unwrap(res):
 
 def run_smoke():
     print("=" * 65)
-    print("StudentOS Phase 10 — Automated API Smoke Verification")
+    print("GO StudentOS Phase 10 — Automated API Smoke Verification")
     print("=" * 65)
 
     client = HttpClient()

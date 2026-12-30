@@ -1,5 +1,5 @@
 """
-StudentOS Phase 4 Smoke Verification Script
+GO StudentOS Phase 4 Smoke Verification Script
 Tests Academics, Subjects, Deadlines, and Exam Revision Planner.
 """
 
@@ -47,7 +47,7 @@ class HttpClient:
 
 def run_smoke():
     print("=" * 65)
-    print("StudentOS Phase 4 — Automated API Smoke Verification")
+    print("GO StudentOS Phase 4 — Automated API Smoke Verification")
     print("=" * 65)
 
     client = HttpClient()

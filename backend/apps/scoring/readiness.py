@@ -1,5 +1,5 @@
 """
-StudentOS Pure Readiness Engine
+GO StudentOS Pure Readiness Engine
 Zero ORM imports.
 Honesty rule: unmeasured components score 50.0 (neutral prior) with status: "insufficient_data".
 Strongest/weakest rank by the component's own 0-100 score.

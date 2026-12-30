@@ -341,7 +341,7 @@ class MentorChatView(APIView):
                 **advice_data,
                 "advice": llm_advice,
                 "mode": "llm_grounded",
-                "mode_notice": "Grounded LLM phrasing constrained strictly to your verified StudentOS records.",
+                "mode_notice": "Grounded LLM phrasing constrained strictly to your verified GO StudentOS records.",
             }
 
         conv = (

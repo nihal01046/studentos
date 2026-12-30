@@ -101,7 +101,26 @@ async function main() {
       return el ? getComputedStyle(el).backgroundColor : '';
     });
     assert.equal(primaryRgb, 'rgb(67, 56, 202)', `Expected Indigo primary rgb(67, 56, 202), got ${primaryRgb}`);
-    report.push('Indigo design tokens verified: PASS');
+
+    // Verify GO StudentOS logos and app icons serve 200 & render cleanly across light/dark modes
+    for (const assetPath of [
+      '/logos/logo-mark.png',
+      '/logos/logo-app-icon.png',
+      '/logos/logo-wordmark-light.png',
+      '/logos/logo-wordmark-dark.png',
+      '/icon.png',
+      '/apple-icon.png',
+      '/favicon.ico',
+    ]) {
+      const assetRes = await page.request.get(`${FRONTEND}${assetPath}`);
+      assert.equal(assetRes.status(), 200, `Expected HTTP 200 for logo asset ${assetPath}`);
+    }
+    const landingLogoLoaded = await page.evaluate(() => {
+      const imgs = Array.from(document.querySelectorAll('img[alt="GO StudentOS"]'));
+      return imgs.length >= 2 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+    });
+    assert(landingLogoLoaded, 'Expected light and dark GO StudentOS logos to finish loading cleanly on /');
+    report.push('Indigo design tokens & GO StudentOS logo assets verified: PASS');
 
     // 2. Register & Login
     await page.goto(`${FRONTEND}/register`, { waitUntil: 'networkidle' });
@@ -293,29 +312,17 @@ async function main() {
     await checkResponsiveNoOverflow(page, '/resume', report);
     report.push('Resume Empty/Create/Patch/Delete & Zero Fake Default: PASS');
 
-    // 7. Jobs: Verify honest empty state + Student cannot POST verified job (403)
-    await page.goto(`${FRONTEND}/jobs`, { waitUntil: 'networkidle' });
-    const jobsText = await page.innerText('body');
-    for (const fakeCo of ['Razorpay', 'Swiggy', 'Zoho', 'Freshworks', 'Jio Platforms']) {
-      assert(!jobsText.includes(fakeCo), `Found fabricated company '${fakeCo}' on /jobs`);
-    }
-    assert(jobsText.includes('No verified jobs are currently available.'), 'Missing honest empty state on /jobs');
-    assert(!jobsText.includes('Post Verified Job'), 'Student should not see Post Verified Job button on /jobs');
-    allowIntentional403 = true;
-    const jobPostStatus = await page.evaluate(async () => {
-      const csrf = (await (await fetch('/api/v1/auth/csrf/', { credentials: 'same-origin' })).json()).data.csrfToken;
-      const r = await fetch('/api/v1/jobs/', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-        body: JSON.stringify({ title: 'Test', company_name: 'Co', location: 'Remote', description: 'Desc' }),
-      });
+    // 7. Verified Jobs module removed: verify nav does not expose /jobs and routes return 404
+    const hasJobsNav = await page.evaluate(() => Boolean(document.querySelector('a[href="/jobs"]')));
+    assert(!hasJobsNav, 'Sidebar navigation must not contain removed /jobs link');
+    const jobsPageRes = await page.goto(`${FRONTEND}/jobs`, { waitUntil: 'networkidle' });
+    assert.equal(jobsPageRes.status(), 404, `Expected 404 on removed /jobs route, got ${jobsPageRes.status()}`);
+    const jobsApiStatus = await page.evaluate(async () => {
+      const r = await fetch('/api/v1/jobs/', { credentials: 'same-origin' });
       return r.status;
     });
-    allowIntentional403 = false;
-    assert.equal(jobPostStatus, 403, `Expected 403 when Student attempts POST /api/v1/jobs/, got ${jobPostStatus}`);
-    await checkResponsiveNoOverflow(page, '/jobs', report);
-    report.push('Jobs Honest Empty State & TPO/Admin 403 Guard: PASS');
+    assert.equal(jobsApiStatus, 404, `Expected 404 on removed /api/v1/jobs/ endpoint, got ${jobsApiStatus}`);
+    report.push('Verified Jobs Module Removed (Nav absent & /jobs 404): PASS');
 
     // 8. Interview (Input Analysis + No Predefined Praise), DSA (Honest Judge Unavailable), Mentor
     await page.goto(`${FRONTEND}/interview`, { waitUntil: 'networkidle' });
@@ -535,7 +542,7 @@ async function main() {
       page.click('button:has-text("Download My Data (JSON)")'),
     ]);
     assert.equal(exportRes.status(), 200, `Expected 200 on GET /api/v1/auth/export/, got ${exportRes.status()}`);
-    await page.waitForSelector('text=Downloaded your StudentOS JSON data export.', { timeout: 5000 });
+    await page.waitForSelector('text=Downloaded your GO StudentOS JSON data export.', { timeout: 5000 });
 
     await checkResponsiveNoOverflow(page, '/settings', report);
     report.push('Settings GitHub & LinkedIn OAuth Privacy Notices + JSON Data Export: PASS');

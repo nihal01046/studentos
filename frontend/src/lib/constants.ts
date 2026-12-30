@@ -4,7 +4,6 @@ import {
   Compass,
   GraduationCap,
   FileText,
-  Briefcase,
   Bot,
   Github,
   BarChart3,
@@ -61,14 +60,6 @@ export const NAVIGATION_ITEMS: NavItem[] = [
     phase: 5,
     isBuilt: true,
     description: "ATS-optimized resume builder and PDF exporter.",
-  },
-  {
-    title: "Verified Jobs",
-    href: "/jobs",
-    icon: Briefcase,
-    phase: 6,
-    isBuilt: true,
-    description: "Direct job listings from verified companies with match scoring.",
   },
   {
     title: "Interview Prep",
