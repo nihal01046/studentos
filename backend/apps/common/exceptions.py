@@ -100,6 +100,8 @@ def custom_exception_handler(exc, context):
     if isinstance(raw_data, dict):
         if "detail" in raw_data:
             detail_val = raw_data["detail"]
+            if isinstance(detail_val, (list, tuple)) and detail_val:
+                detail_val = detail_val[0]
             if hasattr(detail_val, "code"):
                 if detail_val.code == "throttled":
                     code = "RATE_LIMITED"

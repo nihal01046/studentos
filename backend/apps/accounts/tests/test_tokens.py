@@ -68,6 +68,9 @@ class TokenTests(TestCase):
         self.assertEqual(res2.status_code, status.HTTP_202_ACCEPTED)
 
     def test_password_reset_happy_path(self):
+        self.assertFalse(self.user.is_email_verified)
+        self.assertIsNone(self.user.email_verified_at)
+
         raw_token = create_password_reset_token(self.user)
         payload = {
             "token": raw_token,
@@ -76,6 +79,10 @@ class TokenTests(TestCase):
         }
         res = self.client.post(self.reset_url, payload, format="json")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_email_verified)
+        self.assertIsNotNone(self.user.email_verified_at)
 
         # Verify login works with new password
         login_res = self.client.post(

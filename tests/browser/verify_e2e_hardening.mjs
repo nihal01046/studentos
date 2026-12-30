@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '../..');
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -122,20 +129,78 @@ async function main() {
     assert(landingLogoLoaded, 'Expected light and dark GO StudentOS logos to finish loading cleanly on /');
     report.push('Indigo design tokens & GO StudentOS logo assets verified: PASS');
 
-    // 2. Register & Login
+    // 2. Register (weak password field error + valid signup), Email Verification Enforcement, Resend Button & Verified Login
     await page.goto(`${FRONTEND}/register`, { waitUntil: 'networkidle' });
     await page.fill('input[name="firstName"]', 'Meera');
     await page.fill('input[name="lastName"]', 'Nair');
     await page.fill('input[name="email"]', email);
+    await page.fill('input[name="password"]', '12345678');
+    await page.fill('input[name="passwordConfirm"]', '12345678');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/register') && r.request().method() === 'POST' && r.status() !== 308),
+      page.click('button[type="submit"]'),
+    ]);
+    await page.waitForSelector('#password-error');
+    const weakPwMsg = await page.innerText('#password-error');
+    assert(weakPwMsg.toLowerCase().includes('password'), `Expected visible weak password field error, got: ${weakPwMsg}`);
+
     await page.fill('input[name="password"]', password);
     await page.fill('input[name="passwordConfirm"]', password);
-    await Promise.all([page.waitForURL('**/login**'), page.click('button[type="submit"]')]);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/register') && r.request().method() === 'POST' && r.status() !== 308),
+      page.click('button[type="submit"]'),
+    ]);
+    await page.waitForSelector('text=Verify your email before signing in');
+    const regConfirmText = await page.innerText('body');
+    assert(regConfirmText.includes(email), `Registration confirmation missing target email ${email}`);
+    assert(
+      regConfirmText.toLowerCase().includes('verify your email'),
+      'Registration confirmation must state email must be verified before signing in'
+    );
+
+    // Navigate to login and verify unverified login fails with expected message & resend button
+    await Promise.all([page.waitForURL('**/login**'), page.click('a[href="/login"]')]);
+    await page.fill('input[name="email"]', email);
+    await page.fill('input[name="password"]', password);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/login') && r.request().method() === 'POST' && r.status() !== 308),
+      page.click('button[type="submit"]'),
+    ]);
+    await page.waitForSelector('text=Please verify your email before signing in.');
+    const [resendRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/resend-verification') && r.request().method() === 'POST' && r.status() !== 308),
+      page.click('button:has-text("Resend verification email")'),
+    ]);
+    assert.equal(resendRes.status(), 200, `Expected 200 from resend verification, got ${resendRes.status()}`);
+    await page.waitForSelector('[role="status"]');
+
+    // Mint verification token via test harness and verify via real /verify-email UI
+    const verifyTok = execFileSync(
+      'python',
+      [
+        '-c',
+        'import os, sys; sys.path.insert(0, "backend"); os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev"); import django; django.setup(); from apps.accounts.models import User; from apps.accounts.services import create_email_verification_token; u = User.objects.get(email=os.environ["VERIFY_TARGET_EMAIL"]); print(create_email_verification_token(u))',
+      ],
+      {
+        cwd: PROJECT_ROOT,
+        encoding: 'utf-8',
+        env: { ...process.env, VERIFY_TARGET_EMAIL: email, DJANGO_COLORS: 'nocolor' },
+      }
+    ).trim().split(/\r?\n/).pop();
+
+    await page.goto(`${FRONTEND}/verify-email?token=${encodeURIComponent(verifyTok)}`, { waitUntil: 'networkidle' });
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/verify-email') && r.request().method() === 'POST' && r.status() !== 308),
+      page.click('button:has-text("Verify Email")'),
+    ]);
+    await page.waitForSelector('text=Your email address has been verified successfully.');
+    await Promise.all([page.waitForURL('**/login**'), page.click('a[href="/login"]')]);
 
     await page.fill('input[name="email"]', email);
     await page.fill('input[name="password"]', password);
     await Promise.all([page.waitForURL('**/dashboard**'), page.click('button[type="submit"]')]);
     await page.waitForLoadState('networkidle');
-    report.push('Auth Register + Session Login: PASS');
+    report.push('Auth Register + Email Verification + Resend + Session Login: PASS');
 
     // 3. Onboarding Flow: Steps 1..5 -> Persistence -> Complete
     await page.goto(`${FRONTEND}/onboarding`, { waitUntil: 'networkidle' });

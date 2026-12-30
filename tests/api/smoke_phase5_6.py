@@ -4,10 +4,15 @@ Tests Resume ATS analysis and readiness engine loop.
 """
 
 import json
+import os
+import sys
 import time
 import urllib.request
 import urllib.error
 from http.cookiejar import CookieJar
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from smoke_verify import verify_registered_user
 
 BASE_URL = "http://127.0.0.1:8000/api/v1"
 
@@ -75,7 +80,8 @@ def run_smoke():
         },
     )
     assert status == 201, f"Register failed: {body}"
-    print(f"[2/5] ✓ Registered student user: {email}")
+    verify_registered_user(client, email)
+    print(f"[2/5] ✓ Registered and verified student user: {email}")
 
     # Login to establish session
     status, body = client.request(

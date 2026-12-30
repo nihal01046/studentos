@@ -4,11 +4,15 @@ Uses Python standard library (urllib) to run end-to-end against live Django serv
 """
 
 import json
+import os
 import sys
 import time
 import urllib.request
 import urllib.error
 from http.cookiejar import CookieJar
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from smoke_verify import verify_registered_user
 
 BASE_URL = "http://127.0.0.1:8000/api/v1"
 
@@ -87,15 +91,23 @@ def run_smoke():
     assert "email" in body["error"]["details"]
     print("    PASS -> Duplicate email rejected with VALIDATION_ERROR.")
 
-    # 4. Login User A
-    print("\n[4] POST /auth/login/ (Session cookie auth)")
+    # 4. Reject unverified login, then verify User A and log in
+    print("\n[4] POST /auth/login/ (Reject unverified, then verify & login)")
+    unverified_status, unverified_body = client.request(
+        "POST", "/auth/login/", {"email": email_a, "password": "SecurePassword123!"}
+    )
+    assert unverified_status == 400, f"Expected 400 for unverified login, got {unverified_status}: {unverified_body}"
+    assert unverified_body["error"]["message"] == "Please verify your email before signing in."
+
+    verify_registered_user(client, email_a)
+
     status, body = client.request(
         "POST", "/auth/login/", {"email": email_a, "password": "SecurePassword123!"}
     )
     assert status == 200, f"Expected 200, got {status}: {body}"
     assert body["data"]["user"]["email"] == email_a
     client.update_csrf_from_cookies()
-    print("    PASS -> Session login successful.")
+    print("    PASS -> Unverified login rejected; verified session login successful.")
 
     # 5. Role and Plan Immutability
     print("\n[5] PATCH /auth/me/ (Prove role & plan cannot be hacked)")
@@ -164,7 +176,7 @@ def run_smoke():
     _, csrf_b = client_b.request("GET", "/auth/csrf/")
     client_b.headers["X-CSRFToken"] = csrf_b["data"]["csrfToken"]
 
-    client_b.request(
+    reg_b_status, reg_b_body = client_b.request(
         "POST",
         "/auth/register/",
         {
@@ -175,7 +187,10 @@ def run_smoke():
             "last_name": "B",
         },
     )
-    client_b.request("POST", "/auth/login/", {"email": email_b, "password": "Password123!"})
+    assert reg_b_status == 201, f"Expected 201 for User B register, got {reg_b_status}: {reg_b_body}"
+    verify_registered_user(client_b, email_b)
+    login_b_status, login_b_body = client_b.request("POST", "/auth/login/", {"email": email_b, "password": "Password123!"})
+    assert login_b_status == 200, f"Expected 200 for User B login, got {login_b_status}: {login_b_body}"
     client_b.update_csrf_from_cookies()
 
     # User B attempts to patch User A's profile ID

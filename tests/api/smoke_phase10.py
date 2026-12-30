@@ -6,10 +6,15 @@ Campus Placement Drives, Drive Applications, and System Admin Metrics.
 
 import datetime
 import json
+import os
+import sys
 import time
 import urllib.request
 import urllib.error
 from http.cookiejar import CookieJar
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from smoke_verify import verify_registered_user
 
 BASE_URL = "http://127.0.0.1:8000/api/v1"
 
@@ -81,6 +86,7 @@ def run_smoke():
         "current_year": 4,
     })
     assert status == 201, f"Registration failed: {reg_data}"
+    verify_registered_user(client, email)
 
     status, login_data = client.request("POST", "/auth/login/", {
         "email": email,

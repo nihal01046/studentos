@@ -1,8 +1,10 @@
+import logging
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, permissions, serializers, status
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
@@ -17,6 +19,8 @@ from apps.accounts.serializers import (
     RegisterSerializer,
     ResendVerificationSerializer,
     UserMeSerializer,
+    VerifiedTokenObtainPairSerializer,
+    VerifiedTokenRefreshSerializer,
     VerifyEmailSerializer,
 )
 from apps.accounts.emails import (
@@ -37,6 +41,15 @@ from apps.common.throttles import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
+class EmailDeliveryUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "Unable to send verification email right now. Please try again later."
+    default_code = "service_unavailable"
+
+
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
@@ -52,13 +65,27 @@ class RegisterView(generics.CreateAPIView):
         user = serializer.save()
 
         raw_token = create_email_verification_token(user)
-        send_verification_email(user, raw_token)
+        email_sent = True
+        try:
+            send_verification_email(user, raw_token)
+        except Exception:
+            email_sent = False
+            logger.exception("Failed to send verification email during registration for user %s", user.id)
 
         headers = self.get_success_headers(serializer.data)
+        message = (
+            f"Registration successful. We sent a verification link to {user.email}. Please verify your email before signing in."
+            if email_sent
+            else (
+                f"Registration successful for {user.email}, but we could not send the verification email right now. "
+                "Please request a verification email again before signing in."
+            )
+        )
         return Response(
             {
                 "user": UserMeSerializer(user).data,
-                "_message": "Registration successful. Please check your email to verify your account.",
+                "email_sent": email_sent,
+                "_message": message,
             },
             status=status.HTTP_201_CREATED,
             headers=headers,
@@ -110,7 +137,11 @@ class ResendVerificationView(APIView):
 
         if user and not user.is_email_verified:
             raw_token = create_email_verification_token(user)
-            send_verification_email(user, raw_token)
+            try:
+                send_verification_email(user, raw_token)
+            except Exception as exc:
+                logger.exception("Failed to resend verification email for user %s", user.id)
+                raise EmailDeliveryUnavailable() from exc
 
         return Response(
             {"_message": "If your account exists and is unverified, a new verification link has been sent."},
@@ -149,6 +180,15 @@ class LoginView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class VerifiedTokenObtainPairView(TokenObtainPairView):
+    serializer_class = VerifiedTokenObtainPairSerializer
+    throttle_classes = [LoginRateThrottle]
+
+
+class VerifiedTokenRefreshView(TokenRefreshView):
+    serializer_class = VerifiedTokenRefreshSerializer
 
 
 class LogoutView(APIView):

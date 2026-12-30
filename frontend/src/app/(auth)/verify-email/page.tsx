@@ -49,9 +49,9 @@ function VerifyEmailContent() {
           <p className="text-sm font-medium text-green-800 dark:text-green-300">
             {message}
           </p>
-          <Link href="/dashboard">
+          <Link href="/login">
             <Button size="sm" className="mt-2">
-              Continue to Dashboard
+              Sign in to GO StudentOS
             </Button>
           </Link>
         </div>

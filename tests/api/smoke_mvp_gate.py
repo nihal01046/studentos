@@ -6,11 +6,16 @@ Strictly verifies all honesty rules and isolation contracts.
 """
 
 import json
+import os
+import sys
 import time
 import urllib.request
 import urllib.error
 from datetime import date, timedelta
 from http.cookiejar import CookieJar
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from smoke_verify import verify_registered_user
 
 BASE_URL = "http://127.0.0.1:8000/api/v1"
 
@@ -73,6 +78,7 @@ def run_mvp_gate():
         },
     )
     assert status == 201
+    verify_registered_user(client, email)
     status, body = client.request("POST", "/auth/login/", {"email": email, "password": password})
     assert status == 200
     client.update_csrf_from_cookies()

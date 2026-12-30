@@ -30,11 +30,19 @@ from tests.api.smoke_mvp_gate import run_mvp_gate
 def main():
     print("Launching test Django server...", flush=True)
     err_file = os.path.join(PROJECT_ROOT, "backend_err.log")
-    with open(err_file, "w") as ef:
-        env = dict(os.environ, DJANGO_COLORS="nocolor")
+    mail_file = os.path.join(PROJECT_ROOT, "backend_mail.log")
+    os.environ["STUDENTOS_SMOKE_MAIL_LOG"] = mail_file
+
+    with open(err_file, "w", encoding="utf-8") as ef, open(mail_file, "w", encoding="utf-8") as mf:
+        env = dict(
+            os.environ,
+            DJANGO_COLORS="nocolor",
+            PYTHONUNBUFFERED="1",
+            EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend",
+        )
         server_process = subprocess.Popen(
-            [sys.executable, os.path.join(PROJECT_ROOT, "backend", "manage.py"), "runserver", "127.0.0.1:8000", "--noreload"],
-            stdout=subprocess.DEVNULL,
+            [sys.executable, "-u", os.path.join(PROJECT_ROOT, "backend", "manage.py"), "runserver", "127.0.0.1:8000", "--noreload"],
+            stdout=mf,
             stderr=ef,
             env=env,
             cwd=os.path.join(PROJECT_ROOT, "backend"),
@@ -97,6 +105,12 @@ def main():
             server_process.wait(timeout=3)
         except subprocess.TimeoutExpired:
             server_process.kill()
+            server_process.wait(timeout=3)
+        if os.path.exists(mail_file):
+            try:
+                os.remove(mail_file)
+            except OSError:
+                pass
         print("Test server terminated.")
 
 

@@ -98,12 +98,16 @@ def reset_password_with_token(raw_token: str, new_password: str) -> tuple[bool, 
     if token_obj.expires_at <= timezone.now():
         return False, "This password reset token has expired.", None
 
-    token_obj.used_at = timezone.now()
+    now = timezone.now()
+    token_obj.used_at = now
     token_obj.save(update_fields=["used_at"])
 
     user = token_obj.user
     user.set_password(new_password)
-    user.save(update_fields=["password"])
+    user.is_email_verified = True
+    if user.email_verified_at is None:
+        user.email_verified_at = now
+    user.save(update_fields=["password", "is_email_verified", "email_verified_at"])
 
     # Revoke all sessions
     revoke_user_sessions(user)

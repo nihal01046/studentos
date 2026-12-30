@@ -1,5 +1,4 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.accounts import views
 
@@ -17,6 +16,6 @@ urlpatterns = [
     path("export/", views.DataExportView.as_view(), name="auth-data-export"),
     path("csrf/", views.CsrfTokenView.as_view(), name="auth-csrf"),
     # JWT tokens for API / mobile clients
-    path("token/", TokenObtainPairView.as_view(), name="token-obtain-pair"),
-    path("token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+    path("token/", views.VerifiedTokenObtainPairView.as_view(), name="token-obtain-pair"),
+    path("token/refresh/", views.VerifiedTokenRefreshView.as_view(), name="token-refresh"),
 ]
