@@ -43,6 +43,10 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]) {
       headers.set(key, val);
     }
   });
+  const bypassSecret = process.env.BACKEND_PROTECTION_BYPASS_SECRET?.trim();
+  if (bypassSecret) {
+    headers.set("x-vercel-protection-bypass", bypassSecret);
+  }
 
   let body: BodyInit | null = null;
   if (!["GET", "HEAD"].includes(req.method)) {
@@ -62,11 +66,28 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]) {
 
     const resHeaders = new Headers();
     backendRes.headers.forEach((val, key) => {
-      resHeaders.set(key, val);
+      const lower = key.toLowerCase();
+      if (
+        lower !== "set-cookie" &&
+        lower !== "content-encoding" &&
+        lower !== "content-length" &&
+        lower !== "transfer-encoding"
+      ) {
+        resHeaders.set(key, val);
+      }
     });
+    if (typeof backendRes.headers.getSetCookie === "function") {
+      for (const cookie of backendRes.headers.getSetCookie()) {
+        resHeaders.append("set-cookie", cookie);
+      }
+    } else {
+      const rawCookie = backendRes.headers.get("set-cookie");
+      if (rawCookie) {
+        resHeaders.set("set-cookie", rawCookie);
+      }
+    }
 
     if ([204, 205, 304].includes(backendRes.status)) {
-      resHeaders.delete("content-length");
       return new NextResponse(null, {
         status: backendRes.status,
         statusText: backendRes.statusText,
