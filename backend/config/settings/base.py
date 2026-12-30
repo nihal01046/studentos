@@ -242,6 +242,17 @@ if _frontend_parsed.scheme and _frontend_parsed.netloc:
     if _frontend_origin not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append(_frontend_origin)
 
+
+def _extend_unique_origins(target: list[str], env_name: str) -> None:
+    for origin in os.environ.get(env_name, "").split(","):
+        cleaned = origin.strip().rstrip("/")
+        if cleaned and cleaned not in target:
+            target.append(cleaned)
+
+
+_extend_unique_origins(CORS_ALLOWED_ORIGINS, "CORS_ALLOWED_ORIGINS")
+_extend_unique_origins(CSRF_TRUSTED_ORIGINS, "CSRF_TRUSTED_ORIGINS")
+
 # OAuth Connected Accounts (read strictly from environment variables)
 GITHUB_CLIENT_ID = os.environ.get("GITHUB_CLIENT_ID", "").strip()
 GITHUB_CLIENT_SECRET = os.environ.get("GITHUB_CLIENT_SECRET", "").strip()

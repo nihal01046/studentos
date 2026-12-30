@@ -43,6 +43,36 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]) {
       headers.set(key, val);
     }
   });
+
+  // Normalize same-origin Vercel deployment/branch aliases to the primary frontend origin
+  // while leaving any cross-site Origin untouched so Django's CSRF check rejects attackers.
+  const vercelHosts = new Set(
+    [
+      process.env.VERCEL_URL,
+      process.env.VERCEL_BRANCH_URL,
+      process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    ]
+      .map((host) => host?.trim())
+      .filter((host): host is string => Boolean(host))
+  );
+  const reqHost = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "")
+    .split(",")[0]
+    .trim();
+  const canonicalProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (reqHost && canonicalProdHost && vercelHosts.has(reqHost)) {
+    const reqOrigin = `https://${reqHost}`;
+    const canonicalOrigin = `https://${canonicalProdHost}`;
+    if (headers.get("origin") === reqOrigin) {
+      headers.set("origin", canonicalOrigin);
+    }
+    const referer = headers.get("referer");
+    if (referer && referer.startsWith(`${reqOrigin}/`)) {
+      headers.set("referer", `${canonicalOrigin}${referer.slice(reqOrigin.length)}`);
+    } else if (referer === reqOrigin) {
+      headers.set("referer", canonicalOrigin);
+    }
+  }
+
   const bypassSecret = process.env.BACKEND_PROTECTION_BYPASS_SECRET?.trim();
   if (bypassSecret) {
     headers.set("x-vercel-protection-bypass", bypassSecret);
