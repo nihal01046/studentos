@@ -1,27 +1,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { BrandLogo } from "@/components/layout/BrandLogo";
-
-const EXAMPLE_TASKS = [
-  {
-    minutes: 25,
-    title: "Finish the array and DOM event loop practice set",
-    reason:
-      "Campus drives ask basic JavaScript output questions in round 1 before anyone checks your React projects.",
-  },
-  {
-    minutes: 20,
-    title: "Fix keyboard navigation and contrast on your portfolio site",
-    reason:
-      "Clean up your live demo link now before next week's semester exams pause your project work.",
-  },
-  {
-    minutes: 15,
-    title: "Write two specific bullets for your main project on your resume",
-    reason:
-      "Most placement forms ask for a one-page PDF on short notice when shortlists open.",
-  },
-] as const;
+import TodayPlan from "@/components/TodayPlan";
 
 export default function LandingPage() {
   return (
@@ -74,48 +54,10 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Right column: large example daily plan */}
-          <section
-            aria-labelledby="example-plan-heading"
-            className="lg:col-span-6 rounded-2xl border border-border/70 bg-card p-5 sm:p-8"
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-border/70">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#0067ff] dark:text-[#5ca0ff]">
-                Example daily plan
-              </p>
-              <p className="text-xs font-medium text-muted-foreground">
-                Target: Frontend Developer · 60 min total
-              </p>
-            </div>
-
-            <h2
-              id="example-plan-heading"
-              className="mt-5 text-xl sm:text-2xl font-bold tracking-tight leading-snug text-card-foreground"
-            >
-              You have 60 minutes. Do these three things.
-            </h2>
-
-            <ol className="mt-6 divide-y divide-border/70">
-              {EXAMPLE_TASKS.map((task) => (
-                <li
-                  key={task.title}
-                  className="py-4 first:pt-0 last:pb-0 flex items-start gap-4"
-                >
-                  <span className="w-14 shrink-0 pt-0.5 text-sm font-semibold tabular-nums text-[#0067ff] dark:text-[#5ca0ff]">
-                    {task.minutes} min
-                  </span>
-                  <div className="min-w-0">
-                    <h3 className="text-base font-semibold leading-snug text-card-foreground">
-                      {task.title}
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
-                      {task.reason}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </section>
+          {/* Right column: TodayPlan example component */}
+          <div className="lg:col-span-6 flex justify-center lg:justify-end">
+            <TodayPlan />
+          </div>
         </div>
       </main>
 
